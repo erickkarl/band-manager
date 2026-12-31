@@ -146,8 +146,9 @@ test('repete em 503 respeitando Retry-After e envia o User-Agent combinado', asy
 
 // MusicBrainz de mentira, só para as regras de desempate e de título comum.
 const gravacao = (id, artist, date, n = 1) => ({ id, title: 'Canção', length: 200000, 'first-release-date': date, isrcs: [], 'artist-credit': [{ name: artist, artist: { name: artist } }], releases: Array.from({ length: n }, () => ({ title: 'Disco de ' + artist, date, status: 'Official', 'release-group': { id: 'd' + id, title: 'Disco de ' + artist, 'primary-type': 'Album' } })) })
-const acervo = ({ antes = [], obra = null, porArtista }) => criar({ espera: semEspera, fetch: async u => {
+const acervo = ({ antes = [], obra = null, porArtista, letras = null }) => criar({ espera: semEspera, fetch: async u => {
   u = decodeURIComponent(u); const j = x => new Response(JSON.stringify(x))
+  if (u.includes('lrclib') && letras) return j((letras[/artist_name=([^&]*)/.exec(u)?.[1]] ?? []).map(l => ({ trackName: 'Canção', artistName: /artist_name=([^&]*)/.exec(u)[1], plainLyrics: l[0], syncedLyrics: l[1] ?? null })))
   if (u.includes('lrclib')) return j([{ id: 1, trackName: 'Canção', artistName: /artist_name=([^&]*)/.exec(u)?.[1] ?? '', albumName: '', duration: 200, plainLyrics: 'um dois tres quatro cinco seis sete oito nove dez onze doze' }])
   if (!u.includes('musicbrainz')) return j({ data: [], results: [] })
   if (u.includes('recording?work=')) return j({ 'recording-count': obra.length, recordings: obra })
@@ -161,6 +162,15 @@ test('duas gravações no mesmo ano: fica a mais lançada e o empate vira aviso'
   const obscura = gravacao('1', 'Banda Obscura', '1967-01'), autor = gravacao('2', 'Autora', '1967-12', 9), famosa = gravacao('3', 'Famoso', '1968')
   const r = await acervo({ antes: [obscura, autor], porArtista: { 'Banda Obscura': obscura, Autora: autor, Famoso: famosa } }).referencia({ title: 'Canção', artist: 'Famoso' })
   assert.equal(r.artist, 'Autora'); assert.match(r.avisos[0], /regravação/); assert.ok(r.avisos.some(a => a.includes('Banda Obscura')))
+})
+test('homônima mais antiga com a letra colada por engano não vira a original', async () => {
+  const certa = Array.from({ length: 40 }, (_, i) => 'palavra' + i).join(' '), dela = Array.from({ length: 40 }, (_, i) => '[00:1' + i % 10 + '.00] verso' + i).join('\n')
+  const homonima = gravacao('1', 'Homônimo', '1991', 3), famosa = gravacao('3', 'Famoso', '2006', 9), com = (h, n = 30) => acervo({ antes: [homonima], porArtista: { Homônimo: homonima, Famoso: famosa }, letras: { Famoso: Array(n).fill([certa]), Homônimo: h } }).referencia({ title: 'Canção', artist: 'Famoso' })
+  for (const [h, n, quem] of [
+    [[[certa, dela], [certa, dela], [certa]], 30, 'Famoso'], // o texto diz uma coisa, a letra com tempos diz outra
+    [[[certa]], 30, 'Famoso'], // um registro solto contra 30
+    [[[certa], [certa]], 30, 'Homônimo'], [[[certa]], 3, 'Homônimo'], // regravação de verdade continua sendo achada
+  ]) { const r = await com(h, n); assert.equal(r.artist, quem, JSON.stringify([h.length, n])); assert.equal(r.original !== false, quem === 'Famoso') }
 })
 test('título comum: a original vem da lista de gravações da obra', async () => {
   const autor = gravacao('2', 'Autora', '1984'), famosa = gravacao('3', 'Famoso', '1994')

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { all, get, run, rehearsalDir, abs, rel } from './db.js';
 import * as media from './media.js';
 import { driveOf } from './drive.js';
-import { songFolder, rehearsalFolder, syncSong } from './pastas.js';
+import { songFolder, rehearsalFolder, keepFolder, fullName, syncSong } from './pastas.js';
 import * as pesquisa from './pesquisa.js';
 import { toGp } from './tablatura.js';
 import { fits } from './espaco.js';
@@ -156,8 +156,10 @@ const handlers = {
     const p = await media.probe(src);
     run('UPDATE rehearsals SET duration = ? WHERE id = ?', p.duration, id);
     const shot = localDay(p.recordedAt); // o vídeo costuma saber o dia em que foi gravado
+    if (shot && shot !== reh.date && reh.auto > 1) keepFolder(reh);
     if (shot) run('UPDATE rehearsals SET date = ?, auto = CASE auto WHEN 2 THEN 1 ELSE 0 END WHERE id = ? AND auto IN (2, 3)', shot, id);
     // Nome e lugar são opcionais: valem os do arquivo, se houver, e nunca por cima do que alguém escreveu.
+    if (p.title && reh.title === 'Ensaio') keepFolder(get('SELECT * FROM rehearsals WHERE id = ?', id));
     if (p.title) run("UPDATE rehearsals SET title = ? WHERE id = ? AND title = 'Ensaio'", readFileName(p.title).title, id);
     if (p.place) run("UPDATE rehearsals SET location = ? WHERE id = ? AND location = ''", p.place.slice(0, 120), id);
     step('Procurando onde cada música começa e termina');
@@ -228,7 +230,7 @@ const handlers = {
     // Na pasta do ensaio ficam atalhos: o vídeo completo continua onde a banda o guardou.
     try {
       const day = await rehearsalFolder(reh);
-      if (reh.drive_id && !reh.own && !(await drive.alive(reh.shortcut_id))) run('UPDATE rehearsals SET shortcut_id = ? WHERE id = ?', await drive.shortcut(cleanName(`Ensaio completo - ${reh.date}`), reh.drive_id, day), reh.id);
+      if (reh.drive_id && !reh.own && !(await drive.alive(reh.shortcut_id))) run('UPDATE rehearsals SET shortcut_id = ? WHERE id = ?', await drive.shortcut(fullName(reh), reh.drive_id, day), reh.id);
       if (!(await drive.alive(seg.drive_shortcut_id))) run('UPDATE segments SET drive_shortcut_id = ? WHERE id = ?', await drive.shortcut(name, up.id, day), id);
     } catch (e) { console.error('[atalho]', e.message); }
     run("UPDATE segments SET status = CASE WHEN status = 'cortando' THEN 'pronto' ELSE status END WHERE id = ?", id);
@@ -254,7 +256,7 @@ const handlers = {
     const reh = get('SELECT * FROM rehearsals WHERE id = ?', id);
     if (!reh?.source || reh.drive_id) return;
     step('Guardando o ensaio completo no Drive');
-    const up = await driveOf(reh.band_id).upload({ file: abs(reh.source), name: cleanName(`Ensaio completo - ${reh.date}`) + path.extname(reh.source), mime: 'video/mp4', parent: await rehearsalFolder(reh), description: `${reh.title}, ${brDate(reh.date)}`, ref: `ensaio:${id}` }, progress);
+    const up = await driveOf(reh.band_id).upload({ file: abs(reh.source), name: fullName(reh) + path.extname(reh.source), mime: 'video/mp4', parent: await rehearsalFolder(reh), description: `${reh.title}, ${brDate(reh.date)}`, ref: `ensaio:${id}` }, progress);
     run('UPDATE rehearsals SET drive_id = ?, own = 1 WHERE id = ?', up.id, id);
   },
 

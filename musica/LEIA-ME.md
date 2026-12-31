@@ -31,7 +31,7 @@ Mostre "conferir" quando `confidence < 0.8` ou quando houver `avisos`.
 ## Como a original é escolhida
 
 1. Procura gravações de estúdio do artista pedido, primeiro em álbuns oficiais. Ao vivo, karaokê, remix, cover e "versão X" ficam fora.
-2. Procura gravação mais antiga de outro artista. Só troca o artista com prova: mesma obra no MusicBrainz, ou letra parecida no LRCLIB com data anterior no MusicBrainz.
+2. Procura gravação mais antiga de outro artista. Só troca o artista com prova: mesma obra no MusicBrainz, ou letra parecida no LRCLIB com data anterior no MusicBrainz. Homônima com a letra errada não conta: vale a letra com tempos, na maioria dos registros daquele artista, e um registro solto não desmente dezenas.
 3. Sem data confiável do artista pedido, não troca: avisa.
 4. Empate no mesmo ano: fica quem tem mais lançamentos, com aviso e confiança menor.
 

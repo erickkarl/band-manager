@@ -8,11 +8,12 @@ import { row, ADMIN } from './acesso.js';
 import { driveOf, folderLink } from './drive.js';
 import { driveFile } from './bandas.js';
 import { enqueue, suggest, envelopeFile, describe, redescribe, listen, queueResearch } from './jobs.js';
-import { cancel, canHear, findSong } from './pesquisa.js';
+import { cancel, canHear, findSong, nextTake } from './pesquisa.js';
 import { VIDEO_EXT } from './media.js';
 import { release, OF_REHEARSAL } from './espaco.js';
 import { addRehearsal, newVideos, goesAlone } from './vigia.js';
-import { INSTRUMENTS, clock, cleanName, readFileName } from './nomes.js';
+import { INSTRUMENTS, clock, cleanName, readFileName, fileHour } from './nomes.js';
+import { rehearsalKey, keepFolder } from './pastas.js';
 
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
 const exists = (f) => Boolean(f && fs.existsSync(abs(f)));
@@ -20,12 +21,14 @@ export const songOf = (id) => (id ? get('SELECT * FROM songs WHERE id = ?', id) 
 export const needDrive = (band) => need(driveOf(band.id).ready, driveOf(band.id).connected ? 'Falta escolher a pasta da banda no Google Drive, na tela Banda.' : 'Falta conectar o Google Drive da banda, na tela Banda.', 409);
 
 on('GET', '/api/rehearsals', 'member', ({ band }) => all(`
-  SELECT r.id, r.title, r.date, r.location, r.duration, r.status, r.error, COUNT(s.id) AS total, COALESCE(SUM(s.status = 'pronto'), 0) AS done,
+  SELECT r.id, r.title, r.date, r.original_name, r.location, r.duration, r.status, r.error, COUNT(s.id) AS total, COALESCE(SUM(s.status = 'pronto'), 0) AS done,
     (SELECT id FROM segments x WHERE x.rehearsal_id = r.id AND x.thumb != '' ORDER BY x.start LIMIT 1) AS thumb_seg,
     (SELECT version FROM segments x WHERE x.rehearsal_id = r.id AND x.thumb != '' ORDER BY x.start LIMIT 1) AS thumb_v,
     (SELECT COUNT(*) FROM comments c WHERE c.rehearsal_id = r.id) AS comments,
     (SELECT group_concat(name, '|') FROM (SELECT DISTINCT COALESCE(NULLIF(x.title, ''), g.title) AS name FROM segments x LEFT JOIN songs g ON g.id = x.song_id WHERE x.rehearsal_id = r.id AND (x.title != '' OR x.song_id IS NOT NULL) ORDER BY x.start)) AS songs
-  FROM rehearsals r LEFT JOIN segments s ON s.rehearsal_id = r.id WHERE r.band_id = ? GROUP BY r.id ORDER BY r.date DESC, r.id DESC`, band.id));
+  FROM rehearsals r LEFT JOIN segments s ON s.rehearsal_id = r.id WHERE r.band_id = ? GROUP BY r.id ORDER BY r.date DESC, r.id DESC`, band.id)
+  .map(({ original_name, ...r }) => ({ ...r, hour: fileHour(original_name) }))
+  .sort((a, b) => (a.date === b.date ? b.hour.localeCompare(a.hour) : 0)));
 
 on('GET', '/api/rehearsals/new', 'member', async ({ band, q }) => (await newVideos(band.id, q.has('agora'))).map((f) => ({ ...driveFile(f, band.id), alone: goesAlone(f, band) })));
 /** Quem adiciona só escolhe o vídeo: data e nome vêm do arquivo, a menos que tenham sido ditos. */
@@ -67,10 +70,10 @@ on('GET', '/api/rehearsals/:id', 'user', (ctx) => {
   const r = row(ctx, 'rehearsals', ctx.p.id), { source, proxy, ...pub } = r;
   const jobs = all(`SELECT j.type, j.ref, j.status, j.step, j.progress FROM jobs j WHERE j.status != 'erro' AND (${OF_REHEARSAL}) ORDER BY j.status = 'rodando' DESC, j.id`, r.id);
   return {
-    ...pub, admin: ctx.member.role === 'admin', playable: exists(proxy) || exists(source), local: exists(source), jobs, hears: canHear(),
+    ...pub, hour: fileHour(r.original_name), admin: ctx.member.role === 'admin', playable: exists(proxy) || exists(source), local: exists(source), jobs, hears: canHear(),
     asking: Boolean(get("SELECT 1 FROM requests WHERE type = 'identificar' AND ref = ?", r.id)),
     failed: all(`SELECT j.type, j.error FROM jobs j WHERE j.status = 'erro' AND j.type IN ('escutar', 'original') AND j.ref = ?`, r.id),
-    folder: folderLink(driveOf(r.band_id).item(`ensaio:${r.id}`)?.id),
+    folder: folderLink(driveOf(r.band_id).item(rehearsalKey(r))?.id),
     segments: all('SELECT s.*, (SELECT COUNT(*) FROM comments c WHERE c.rehearsal_id = s.rehearsal_id AND c.at BETWEEN s.start AND s.end) AS comments FROM segments s WHERE s.rehearsal_id = ? ORDER BY s.start', r.id).map((s) => segOut(s, r)),
   };
 });
@@ -79,6 +82,7 @@ on('PATCH', '/api/rehearsals/:id', 'user', (ctx) => {
   for (const [k, n] of [['title', 120], ['location', 120], ['lineup', 400], ['notes', 4000]]) if (body[k] !== undefined) d[k] = text(body[k], n);
   if (d.title === '') d.title = 'Ensaio';
   if (body.date !== undefined) { need(isDate(body.date), 'Data inválida.'); d.date = body.date; if (r.auto > 1) d.auto = r.auto === 2 ? 1 : 0; }
+  if ((d.title ?? r.title) !== r.title || (d.date ?? r.date) !== r.date) keepFolder(r);
   patch('rehearsals', r.id, d, ['title', 'location', 'lineup', 'notes', 'date', 'auto']);
   if (['location', 'lineup'].some((k) => d[k] !== undefined && d[k] !== r[k])) redescribe('rehearsal_id = ?', r.id);
   if (d.date !== undefined && d.date !== r.date) run("UPDATE segments SET status = 'alterado' WHERE rehearsal_id = ? AND status IN ('pronto', 'cortando')", r.id);
@@ -150,7 +154,7 @@ function editSegment(s, r, body) {
   const d = segmentData(body, r);
   need((d.end ?? s.end) - (d.start ?? s.start) >= 1, 'O fim precisa vir depois do início.');
   if ((d.start ?? s.start) !== s.start || (d.end ?? s.end) !== s.end) free(r.id, d.start ?? s.start, d.end ?? s.end, s.id);
-  if (d.song_id && d.song_id !== s.song_id && body.take === undefined) d.take = 1 + get('SELECT COALESCE(MAX(take), 0) AS n FROM segments WHERE rehearsal_id = ? AND song_id = ? AND id != ?', s.rehearsal_id, d.song_id, s.id).n;
+  if (d.song_id && d.song_id !== s.song_id && body.take === undefined) d.take = nextTake(s, d.song_id);
   const changed = SEG.filter((k) => d[k] !== undefined && d[k] !== s[k]);
   if (!changed.length) return;
   patch('segments', s.id, d, SEG);

@@ -108,8 +108,11 @@ export const findSong = (bandId, title, artist) => {
 };
 const free = "song_id IS NULL AND title = '' AND status IN ('sugerido', 'editado')";
 
+/** Próximo take da música no dia, mesmo que cada gravação seja um arquivo. */
+export const nextTake = (seg, songId) => 1 + get(`SELECT COALESCE(MAX(s.take), 0) AS n FROM segments s JOIN rehearsals r ON r.id = s.rehearsal_id JOIN rehearsals me ON me.id = ?
+  WHERE s.song_id = ? AND s.id != ? AND r.band_id = me.band_id AND r.date = me.date`, seg.rehearsal_id, songId, seg.id).n;
 export function assign(seg, song, guess) {
-  const take = 1 + get('SELECT COALESCE(MAX(take), 0) AS n FROM segments WHERE rehearsal_id = ? AND song_id = ? AND id != ?', seg.rehearsal_id, song.id, seg.id).n;
+  const take = nextTake(seg, song.id);
   const r = run(`UPDATE segments SET song_id = ?, take = ?, guess = ?, check_note = '' WHERE id = ? AND ${free}`, song.id, take, JSON.stringify({ ...guess, sure: true }), seg.id);
   return r.changes > 0;
 }

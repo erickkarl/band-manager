@@ -1,11 +1,11 @@
 // Como o conteúdo da banda fica organizado no Google Drive:
 //   Músicas/<Música>/{Vídeos, Partituras, Tablaturas, Cifras e letras, Tutoriais, Áudios, Outros} + Ficha
 //   Ensaios/<data - nome>/ com o vídeo completo e atalhos para os cortes
-import { all, get, parse } from './db.js';
+import { all, get, run, parse } from './db.js';
 import { driveOf } from './drive.js';
 import { mark } from './pesquisa.js';
 import { toText } from '../public/cifra.js';
-import { INSTRUMENTS, KINDS, FOLDERS, cleanName, titleKey, brDate, clock } from './nomes.js';
+import { INSTRUMENTS, KINDS, FOLDERS, cleanName, titleKey, fileHour, brDate, clock } from './nomes.js';
 
 export async function songFolder(song, sub) {
   const d = driveOf(song.band_id);
@@ -15,10 +15,22 @@ export async function songFolder(song, sub) {
   const own = await d.folder(song.id ? `musica:${song.id}` : `titulo:${titleKey(song.title)}`, cleanName(twin && song.artist ? `${song.title} - ${song.artist}` : song.title), top);
   return sub ? d.folder(`${song.id ? `musica:${song.id}` : `titulo:${titleKey(song.title)}`}:${sub}`, sub, own) : own;
 }
+const sameDay = (reh) => all("SELECT id FROM rehearsals WHERE band_id = ? AND date = ? AND title = 'Ensaio' AND id != ?", reh.band_id, reh.date, reh.id).length > 0;
+/** Vários vídeos do mesmo dia, sem nome próprio, são um ensaio só: dividem a pasta do dia. */
+export const rehearsalKey = (reh) => (reh.title === 'Ensaio' && !driveOf(reh.band_id).item(`ensaio:${reh.id}`) ? `dia:${reh.date}` : `ensaio:${reh.id}`);
+/** Antes de mudar o nome ou a data: quem usava sozinho a pasta do dia continua com ela, e ela só muda de nome. */
+export function keepFolder(reh) {
+  const key = rehearsalKey(reh);
+  if (key.startsWith('dia:') && !sameDay(reh)) run('UPDATE drive_items SET key = ? WHERE band_id = ? AND key = ?', `ensaio:${reh.id}`, reh.band_id, key);
+}
+export const fullName = (reh) => {
+  const hour = fileHour(reh.original_name);
+  return cleanName(`Ensaio completo - ${reh.date}${hour ? ` ${hour}` : sameDay(reh) ? ` (${reh.original_name.replace(/\.\w{2,4}$/, '')})` : ''}`);
+};
 export async function rehearsalFolder(reh) {
   const d = driveOf(reh.band_id);
   const top = await d.folder('ensaios', 'Ensaios', await d.root());
-  return d.folder(`ensaio:${reh.id}`, cleanName(`${reh.date} - ${reh.title}`), top);
+  return d.folder(rehearsalKey(reh), cleanName(`${reh.date} - ${reh.title}`), top);
 }
 
 const e = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

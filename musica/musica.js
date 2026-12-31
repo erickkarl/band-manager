@@ -321,7 +321,13 @@ export function criar({ fetch: f = globalThis.fetch, espera = ms => new Promise(
       }
     }
     // Prova 2: mesma letra no LRCLIB. Serve para as muitas obras brasileiras sem essa ligação.
-    const letra = minhas.find(x => mesmoTitulo(x.trackName, title) && mesmoArtista(x.artistName, artist) && x.plainLyrics)?.plainLyrics
+    const doPedido = minhas.filter(x => mesmoTitulo(x.trackName, title) && mesmoArtista(x.artistName, artist) && x.plainLyrics), letra = doPedido[0]?.plainLyrics
+    // Homônima com a letra colada por engano não é prova ("You Only Live Once", do Master P, com a letra dos Strokes): vale a letra com
+    // tempos, que é feita ouvindo a gravação, na maioria dos registros dele; e um registro solto não desmente dezenas.
+    const mesmaLetra = (l, quem) => {
+      const dele = l.filter(x => mesmoTitulo(x.trackName, title) && mesmoArtista(x.artistName, quem) && (x.syncedLyrics || x.plainLyrics)), sim = dele.filter(x => semelhancaLetra(x.syncedLyrics || x.plainLyrics, letra) >= 0.55).length
+      return sim > 0 && sim * 2 > dele.length && sim >= doPedido.length * 0.05
+    }
     if (letra) {
       const vistos = new Set(), iguais = [], discos = new Map()
       // título comum: os 8 mais antigos podem ser todos homônimos obscuros, então entram também os 6 mais lançados
@@ -333,7 +339,7 @@ export function criar({ fetch: f = globalThis.fetch, espera = ms => new Promise(
         if (vistos.has(k) || !olhar.has(k)) continue
         vistos.add(k)
         const l = await calmo(lrclibBusca(title, c.principal), [])
-        if (l.some(x => mesmoTitulo(x.trackName, title) && mesmoArtista(x.artistName, c.principal) && semelhancaLetra(x.plainLyrics, letra) >= 0.55)) {
+        if (mesmaLetra(l, c.principal)) {
           iguais.push(...cand.filter(x => nomeArtista(x.principal) === k))
         }
       }
@@ -346,7 +352,7 @@ export function criar({ fetch: f = globalThis.fetch, espera = ms => new Promise(
       const nomes = new Map(outros.map(x => [nomeArtista(x.artist), x]))
       for (const o of [...nomes.values()].slice(0, 5)) {
         const l = await calmo(lrclibBusca(title, o.artist), [])
-        if (l.some(x => mesmoTitulo(x.trackName, title) && mesmoArtista(x.artistName, o.artist) && semelhancaLetra(x.plainLyrics, letra) >= 0.55)) return { ...saida, suspeita: o }
+        if (mesmaLetra(l, o.artist)) return { ...saida, suspeita: o }
       }
     }
     return saida

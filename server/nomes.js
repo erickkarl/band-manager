@@ -24,6 +24,14 @@ const CAMERA = /\b(vid|video|videos|mov|mvi|img|image|dsc[a-z]?|gx|gh|gopr|gp|px
 const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** Dia da gravação, se fizer sentido: câmera sem relógio acertado diz 1904 ou 1970. */
 export const localDay = (iso) => { const d = new Date(iso || NaN); return d.getFullYear() >= 2005 && d.getTime() <= Date.now() + 86400_000 ? day(d) : ''; };
+/** Hora da gravação ("21h52") escrita pelo celular no nome do arquivo. É o que distingue vídeos do mesmo dia. */
+export function fileHour(name) {
+  const m = /(?<!\d)(20\d\d)([-_.]?)(\d\d)\2(\d\d)(?:[-_ T]| at )([01]\d|2[0-3])([-_.h]?)([0-5]\d)\6[0-5]\d(?=\D|\d{3}(?!\d)|$)/i.exec(String(name || ''));
+  if (!m) return '';
+  if (!/pxl_/i.test(name)) return `${m[5]}h${m[7]}`;
+  const d = new Date(Date.UTC(+m[1], m[3] - 1, +m[4], +m[5], +m[7])); // o Pixel escreve a hora de Londres
+  return `${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`;
+}
 /**
  * Data e título de um ensaio a partir do nome do arquivo ("ensaio 19-12.mp4", "VID_20261219_203011.mp4").
  * Sem data no nome, vale o dia em que o arquivo chegou ao Drive, e `sure` diz que é só um palpite.

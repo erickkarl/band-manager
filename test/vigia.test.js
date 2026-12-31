@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { makeWav, makeVideo } from './fixture.js';
 import { fakeGoogle } from './fake-google.js';
-import { readFileName, localDay } from '../server/nomes.js';
+import { readFileName, fileHour, localDay } from '../server/nomes.js';
 
 test('data e título pelo nome do arquivo', () => {
   const at = '2026-12-20T22:00:00Z', r = (n, c = at) => { const x = readFileName(n, c); return [x.title, x.date, x.sure]; };
@@ -27,6 +27,12 @@ test('data e título pelo nome do arquivo', () => {
   assert.deepEqual(r('ensaio 31-02-2026.mp4').slice(1), ['2026-12-20', false], 'dia que não existe');
   assert.deepEqual(r('ensaio 25-12-2030.mp4').slice(1), ['2026-12-20', false], 'dia que não chegou');
   assert.deepEqual(r(''), ['Ensaio', '2026-12-20', false]);
+});
+
+test('hora da gravação pelo nome do arquivo', () => {
+  assert.deepEqual(['20261125_215222.mp4', 'VID_20261219_203011.mp4', '20261219_203011123.mp4', 'WhatsApp Video 2026-12-19 at 20.30.11.mp4', '2026-12-19 20-30-11.mkv'].map(fileHour), ['21h52', '20h30', '20h30', '20h30', '20h30']);
+  assert.deepEqual(['ensaio 19-12.mp4', 'GX010042.MP4', '20261219_993011.mp4', '', undefined].map(fileHour), ['', '', '', '', '']);
+  const d = new Date('2026-12-19T20:30:11Z'); assert.equal(fileHour('PXL_20261219_203011123.mp4'), `${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`);
 });
 
 const PORT = 4393, O = `http://localhost:${PORT}`, here = import.meta.dirname, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-vigia-'));
@@ -101,4 +107,20 @@ test('o que o app gravou no Drive não volta como vídeo novo', async () => {
   const made = [...google.files.values()].find((f) => f.name === 'Ensaios' && f.appProperties?.bandmanager); assert.ok(made);
   put('dentro', 'ensaio 18-12.mp4', '2026-12-18T22:00:00Z', { parents: [made.id] });
   await until(() => ready(4), 'vídeo posto na pasta Ensaios');
+});
+test('um arquivo por música no mesmo dia: uma pasta só, takes em sequência e cada um com a sua hora', async () => {
+  put('m1', '20261210_215222.mp4', '2026-12-10T23:00:00Z'); put('m2', '20261210_221500.mp4', '2026-12-10T23:30:00Z');
+  const two = (await until(() => ready(6), 'os dois do dia')).filter((r) => r.date === '2026-12-10');
+  assert.deepEqual(two.map((r) => r.hour), ['22h15', '21h52']);
+  const { id: song } = await api('POST', '/songs', { title: 'Mesma Música' }), segs = [];
+  for (const r of [two[1], two[0]]) { const [g] = (await api('GET', `/rehearsals/${r.id}`)).segments; await api('PATCH', `/segments/${g.id}`, { song_id: song }); await api('POST', `/rehearsals/${r.id}/cut`, { ids: [g.id] }); segs.push(g.id); }
+  const at = async (id) => (await api('GET', `/segments/${id}`)); await until(async () => (await Promise.all(segs.map(at))).every((s) => s.status === 'pronto'), 'cortes do dia');
+  assert.deepEqual((await Promise.all(segs.map(at))).map((s) => s.take), [1, 2]);
+  const days = () => google.tree('banda1').Ensaios, n = 'Mesma Música - 2026-12-10';
+  assert.deepEqual(Object.keys(days()).filter((k) => k.startsWith('2026-12-10')), ['2026-12-10 - Ensaio']);
+  assert.deepEqual(Object.keys(days()['2026-12-10 - Ensaio']).sort(), ['Ensaio completo - 2026-12-10 21h52', 'Ensaio completo - 2026-12-10 22h15', n, `${n} (take 2)`].sort());
+  // Dar nome a um deles não muda o nome da pasta dos outros.
+  await api('PATCH', `/rehearsals/${two[0].id}`, { title: 'Pré-show' }); await api('POST', `/rehearsals/${two[0].id}/cut`, { ids: [segs[1]] });
+  await until(async () => (await at(segs[1])).version === 2 && (await at(segs[1])).status === 'pronto', 'cortar de novo');
+  assert.deepEqual(Object.keys(days()).filter((k) => k.startsWith('2026-12-10')).sort(), ['2026-12-10 - Ensaio', '2026-12-10 - Pré-show']);
 });

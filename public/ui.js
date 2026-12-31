@@ -100,7 +100,7 @@ export const br = (d) => d.split('-').reverse().join('/');
 /** AAAA-MM-DD no fuso de quem está usando. */
 export const localDay = (t) => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 /** Nome do ensaio na tela. Sem nome próprio, a data é o que o distingue. */
-export const rehName = (r) => (r.title === 'Ensaio' ? `Ensaio de ${br(r.date)}` : r.title);
+export const rehName = (r) => (r.title === 'Ensaio' ? `Ensaio de ${br(r.date)}${r.hour ? `, ${r.hour}` : ''}` : r.title);
 export const today = () => localDay(Date.now());
 export function clock(s, dec = 0) {
   const f = 10 ** dec; s = Math.round(Math.max(0, s) * f) / f;
