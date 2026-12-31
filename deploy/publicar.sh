@@ -13,5 +13,8 @@ git archive --format=tar HEAD | ssh "$DESTINO" "set -e
   cd '$BASE/codigo.novo/deploy' && docker compose build
   rm -rf '$BASE/codigo.antes'; if [ -d '$BASE/codigo' ]; then mv '$BASE/codigo' '$BASE/codigo.antes'; fi
   mv '$BASE/codigo.novo' '$BASE/codigo'
-  cd '$BASE/codigo/deploy' && docker compose up -d --remove-orphans && docker image prune -f >/dev/null
+  cd '$BASE/codigo/deploy'
+  docker compose up -d --remove-orphans
+  docker compose restart caddy        # o Caddyfile é lido pela pasta, que acabou de ser trocada
+  docker image prune -f >/dev/null
   docker compose ps"

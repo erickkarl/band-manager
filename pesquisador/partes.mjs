@@ -16,9 +16,8 @@ function parecidas(a, b) { // duas linhas com quase as mesmas palavras
 /** Linhas cantadas, com começo e fim estimado, divididas em blocos. */
 export function blocos({ plain, synced }) {
   const l = []; let ultimo = null
-  for (const x of String(synced ?? '').split('\n')) {
-    const m = TEMPO.exec(x); if (!m) continue
-    const t = Number(m[1]) * 60 + Number(m[2]), p = palavras(m[3])
+  const linhas = String(synced ?? '').split('\n').map(x => TEMPO.exec(x)).filter(Boolean).map(m => ({ t: Number(m[1]) * 60 + Number(m[2]), p: palavras(m[3]) })).sort((a, b) => a.t - b.t) // há letras com estrofes fora de ordem
+  for (const { t, p } of linhas) {
     if (ultimo && ultimo.fim === null) ultimo.fim = Math.min(t, ultimo.t + Math.max(3, ultimo.p.length * 0.8))
     if (p.length) l.push(ultimo = { t, p, fim: null })
   }

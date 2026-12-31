@@ -4,6 +4,7 @@ import { all, get, run } from './db.js';
 import { driveOf } from './drive.js';
 import { text } from './http.js';
 import { enqueue } from './jobs.js';
+import { fits } from './espaco.js';
 import { INSTRUMENTS, readFileName } from './nomes.js';
 
 const EVERY = Number(process.env.BM_VIGIA ?? 60_000); // 0 desliga
@@ -46,7 +47,8 @@ export async function look() {
       if (working()) return;
       if (resting.get(id) > Date.now() || !driveOf(id).ready) continue;
       try {
-        const found = await newVideos(id), band = get('SELECT * FROM bands WHERE id = ?', id), f = band && found.find((x) => goesAlone(x, band));
+        const found = await newVideos(id), band = get('SELECT * FROM bands WHERE id = ?', id), list = band ? found.filter((x) => goesAlone(x, band)) : [];
+        let f; for (const x of list.slice(0, 5)) if (await fits(Number(x.size || 0))) { f = x; break; } // sem espaço, o vídeo espera: não vira ensaio com erro
         if (!f || working()) continue;
         const { title, date, sure } = readFileName(f.name, f.createdTime);
         enqueue('preparar', addRehearsal(band, { title, date }, { drive_id: f.id, original_name: f.name, auto: sure ? 1 : 2 }));

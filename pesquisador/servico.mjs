@@ -9,6 +9,7 @@ import * as fatos from './fatos.mjs'
 import * as claude from './claude.mjs'
 import * as motores from './motores.mjs'
 import * as letras from './letras.mjs'
+import { semelhancaLetra } from '../musica/musica.js'
 
 const MIN = 60e3, n = (k, p) => Number(process.env[k]) || p
 export const PRAZOS = { identificar: n('BM_PRAZO_IDENTIFICAR', 12 * MIN), pesquisar: n('BM_PRAZO_PESQUISAR', 25 * MIN) }
@@ -84,6 +85,8 @@ async function pesquisar(ped, { por, teto, signal, m, guardar, comIA }) {
       if (x.r) return por(x.r, 'claude')
       if (vez) break // achou outra original: a ficha é refeita para ela, uma vez
       const g = await fatos.ficha({ ...ped, musica: x.outra }, m, { prazo: Math.min(5 * MIN, teto - Date.now() - MIN), guardar }); if (!g.ref) break
+      // a palavra da IA não basta para trocar de gravação: precisa ser a mesma letra e ser mais antiga
+      if (!(semelhancaLetra(f.letraInteira?.plain, g.letraInteira?.plain) >= 0.55 && g.ref.year && g.ref.year < (f.ref?.year ?? 9999))) { f.r.duvidas.unshift(`Pode haver uma gravação original de ${g.r.referencia.artist}: confira.`); por(f.r); break }
       g.r.duvidas.unshift(`A gravação de ${f.r.referencia.artist} é regravação: a original achada é de ${g.r.referencia.artist}.`); f = g; por(f.r)
     }
   } catch (e) { if (signal.aborted) throw e; diga(ped.id, 'claude:', e.tipo ?? '', e.message) }

@@ -9,6 +9,7 @@ import { disk } from './espaco.js';
 import { canHear, canWrite, musica, researcher } from './pesquisa.js';
 import { toInstruments, cleanName } from './nomes.js';
 import { watching, lookSoon } from './vigia.js';
+import { ADMIN } from './acesso.js';
 
 const REDIRECT = `${process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 4310}`}/api/drive/callback`;
 const ROLES = ['admin', 'membro'];
@@ -46,6 +47,7 @@ on('PATCH', '/api/me', 'user', async ({ user, body }) => {
     need(await checkPass(body.pass, user.pass), 'A senha atual está incorreta.', 403);
     run('UPDATE users SET pass = ? WHERE id = ?', await hashPass(String(body.newPass)), user.id);
     run('DELETE FROM sessions WHERE user_id = ?', user.id);
+    dropResets(user.id);
     return { relogin: true };
   }
   need(text(body.name), 'Escreva seu nome.');
@@ -61,6 +63,10 @@ const makeInvite = (band, role, user, days) => {
   run('INSERT INTO invites (hash, band_id, role, user_id, expires) VALUES (?, ?, ?, ?, ?)', sha(t), band, role, user, Date.now() + days * DAY);
   return { path: `/#/convite/${t}` };
 };
+/** Links de senha ainda abertos deixam de valer quando a senha muda ou quando sai um link mais novo. */
+const dropResets = (id) => run('DELETE FROM invites WHERE user_id = ?', id);
+/** Quem deixa de administrar não pode voltar com um convite que tenha guardado. */
+const dropInvites = (band) => run('DELETE FROM invites WHERE band_id = ?', band);
 const join = (i, userId, instruments) => run('INSERT INTO members (band_id, user_id, role, instruments) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', i.band_id, userId, i.role, toInstruments(instruments));
 on('GET', '/api/invite/:t', 'open', ({ p, user }) => {
   const i = invite(p.t);
@@ -76,6 +82,7 @@ on('POST', '/api/invite/:t', 'open', async ({ req, res, p, body, user }) => {
     use();
     run('UPDATE users SET pass = ? WHERE id = ?', hash, i.user_id);
     run('DELETE FROM sessions WHERE user_id = ?', i.user_id);
+    dropResets(i.user_id);
     startSession(req, res, i.user_id);
     return { ok: true };
   }
@@ -139,6 +146,7 @@ on('PATCH', '/api/members/:id', 'admin', ({ band, p, body }) => {
     need(ROLES.includes(body.role), 'Papel inválido.');
     need(body.role === 'admin' || get("SELECT 1 FROM members WHERE band_id = ? AND role = 'admin' AND user_id != ?", band.id, m.user_id), 'A banda precisa de pelo menos uma pessoa que administra.', 409);
     run('UPDATE members SET role = ? WHERE band_id = ? AND user_id = ?', body.role, band.id, m.user_id);
+    if (m.role === 'admin' && body.role !== 'admin') dropInvites(band.id);
   }
   return { ok: true };
 });
@@ -146,9 +154,10 @@ on('DELETE', '/api/members/:id', 'admin', ({ band, p, user }) => {
   const m = memberOf(band, p.id);
   need(m.user_id !== user.id, 'Você não pode remover a si mesmo.');
   run('DELETE FROM members WHERE band_id = ? AND user_id = ?', band.id, m.user_id);
+  if (m.role === 'admin') dropInvites(band.id);
   return { ok: true };
 });
-on('POST', '/api/members/:id/reset', 'admin', ({ band, p, user }) => { need(user.owner, 'Só quem instalou o Band Manager pode fazer isso.', 403); return makeInvite(null, 'membro', memberOf(band, p.id).user_id, 1); });
+on('POST', '/api/members/:id/reset', 'admin', ({ band, p, user }) => { need(user.owner, 'Só quem instalou o Band Manager pode fazer isso.', 403); const id = memberOf(band, p.id).user_id; dropResets(id); return makeInvite(null, 'membro', id, 1); });
 
 /** Como está a instalação. Junta todas as bandas, então mostra só números e etapas, nada do conteúdo. */
 on('GET', '/api/status', 'owner', () => ({
@@ -181,6 +190,7 @@ on('GET', '/api/drive/callback', 'user', async ({ q, user, res }) => {
   let msg = 'ok';
   try {
     need(s && s.user === user.id && s.until > Date.now(), 'O pedido de conexão venceu. Tente de novo.');
+    need(get("SELECT 1 FROM members WHERE band_id = ? AND user_id = ? AND role = 'admin'", s.band, user.id), ADMIN, 403); // pode ter deixado de administrar no meio do caminho
     need(q.get('code'), 'A conexão foi cancelada na tela do Google.');
     await driveOf(s.band).connect(q.get('code'), REDIRECT);
   } catch (e) { msg = e.message; }

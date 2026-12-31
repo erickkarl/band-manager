@@ -9,7 +9,7 @@ import { driveOf } from './drive.js';
 import { songFolder, rehearsalFolder, syncSong } from './pastas.js';
 import * as pesquisa from './pesquisa.js';
 import { toGp } from './tablatura.js';
-import { makeRoom } from './espaco.js';
+import { fits } from './espaco.js';
 import { KINDS, INSTRUMENTS, brDate, clock, cleanName, localDay } from './nomes.js';
 
 const DRAFT = 'Rascunho automático';
@@ -47,9 +47,10 @@ async function go(lane) {
         run('DELETE FROM jobs WHERE id = ?', job.id);
       } catch (e) {
         console.error(`[${job.type} ${job.ref}]`, e.message);
-        if (e.offline && job.type === 'preparar') { // sem internet não é defeito do vídeo: tenta de novo mais tarde
+        if (e.offline && ['preparar', 'escutar', 'cortar'].includes(job.type)) { // sem internet não é defeito do vídeo: tenta de novo mais tarde
           run("UPDATE jobs SET status = 'fila', step = 'Sem conexão com o Drive. Tenta de novo em alguns minutos', progress = 0, after = ? WHERE id = ?", Date.now() + 5 * 60_000, job.id);
-          run("UPDATE rehearsals SET status = 'fila' WHERE id = ?", job.ref);
+          if (job.type === 'preparar') run("UPDATE rehearsals SET status = 'fila' WHERE id = ?", job.ref);
+          if (job.type === 'cortar') run("UPDATE segments SET status = 'na fila' WHERE id = ? AND status = 'cortando'", job.ref);
           continue;
         }
         run("UPDATE jobs SET status = 'erro', error = ? WHERE id = ?", e.message, job.id);
@@ -136,9 +137,10 @@ export function describe(seg, reh, song) {
 async function ensureSource(reh, step, progress) {
   if (reh.source && fs.existsSync(abs(reh.source))) return abs(reh.source);
   if (!reh.drive_id) throw new Error('O vídeo original não está mais no Band Manager.');
-  await makeRoom();
-  step('Baixando do Drive');
   const ext = path.extname(reh.original_name).toLowerCase(), dest = path.join(rehearsalDir(reh.id), 'original' + (media.VIDEO_EXT.includes(ext) ? ext : '.mp4'));
+  const have = fs.existsSync(`${dest}.part`) ? fs.statSync(`${dest}.part`).size : 0;
+  if (!await fits(Math.max(0, Number((await driveOf(reh.band_id).info(reh.drive_id)).size || 0) - have))) throw new Error('Não há espaço livre suficiente no Band Manager para baixar este vídeo.');
+  step('Baixando do Drive');
   await driveOf(reh.band_id).download(reh.drive_id, dest, progress);
   run('UPDATE rehearsals SET source = ? WHERE id = ?', rel(dest), reh.id);
   return dest;
@@ -301,10 +303,10 @@ const handlers = {
     const out = path.join(path.dirname(abs(m.file)), `escrita-${id}`);
     fs.mkdirSync(out, { recursive: true });
     try {
-      const { title, artist, tuning } = song;
-      const drafts = await watched((o) => pesquisa.ouvir.escrever({ faixas: tracks, analise: JSON.parse(m.analysis), title, artist, afinacao: tuning || undefined }, { saida: out, ...o }), (t, f) => { if (t) run("UPDATE jobs SET step = ? WHERE type = 'escrever' AND ref = ?", String(t).slice(0, 80), id); progress(f); });
+      const { title, artist } = song; // a afinação da ficha é a da guitarra; o baixo se acha pelas notas
+      const drafts = await watched((o) => pesquisa.ouvir.escrever({ faixas: tracks, analise: JSON.parse(m.analysis), title, artist }, { saida: out, ...o }), (t, f) => { if (t) run("UPDATE jobs SET step = ? WHERE type = 'escrever' AND ref = ?", String(t).slice(0, 80), id); progress(f); });
       for (const d of drafts) {
-        if (!Object.hasOwn(tracks, d.instrumento) || !path.resolve(d.arquivo).startsWith(out + path.sep) || !get('SELECT 1 FROM materials WHERE id = ?', id)) continue;
+        if (!d.arquivo || !Object.hasOwn(tracks, d.instrumento) || !path.resolve(d.arquivo).startsWith(out + path.sep) || !get('SELECT 1 FROM materials WHERE id = ?', id)) continue;
         const instrument = d.instrumento === 'guitarra' && plays.size && !plays.has('guitarra') ? 'violao' : d.instrumento;
         // Um rascunho por instrumento. O que alguém corrigiu, conferiu ou removeu não volta nem muda.
         const was = get('SELECT * FROM materials WHERE song_id = ? AND source = ? AND instrument = ? ORDER BY id DESC', song.id, DRAFT, instrument);

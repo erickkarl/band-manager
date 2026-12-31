@@ -30,6 +30,11 @@ test('um envio que terminou sem ser anotado não vira arquivo repetido', async (
   assert.equal(a.id, b.id); assert.notEqual(a.id, c.id);
   assert.equal(google.files.get(a.id).data.toString(), 'dois');
 });
+test('um endereço IPv6 conta pela rede, não pelo aparelho', async () => {
+  const { network } = await import('../server/contas.js');
+  assert.equal(network('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2'); assert.equal(network('2001:0db8:1:2::9'), '2001:db8:1:2'); assert.equal(network('2001:db8::1'), '2001:db8:0:0');
+  assert.equal(network('203.0.113.7'), '203.0.113.7'); assert.equal(network('::ffff:203.0.113.7'), '::ffff:203.0.113.7');
+});
 test('nenhum número é usado de novo', () => {
   for (const t of all("SELECT sql FROM sqlite_schema WHERE type = 'table' AND sql LIKE '%id INTEGER PRIMARY KEY%'")) assert.match(t.sql, /PRIMARY KEY AUTOINCREMENT/);
   const a = run("INSERT INTO songs (band_id, title) VALUES (1, 'a')").lastInsertRowid; run('DELETE FROM songs WHERE id = ?', a);

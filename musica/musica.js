@@ -45,6 +45,14 @@ export function mesmoArtista(a, b) {
   return l.startsWith(c + ' ') && LIGACAO.test(l.slice(c.length + 1))
 }
 
+/** Escrito quase igual ("Legiao Urbna"): até um quarto das letras diferentes. */
+export function quase(a, b) {
+  a = normal(semParenteses(a)).replace(/ /g, ''); b = normal(semParenteses(b)).replace(/ /g, ''); if (!a || !b) return false
+  let v = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) { const w = [i]; for (let j = 1; j <= b.length; j++) w[j] = Math.min(v[j] + 1, w[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = w }
+  return v[b.length] <= Math.max(a.length, b.length) / 4
+}
+
 // O que indica que não é a gravação original. Remasterização é a mesma gravação, então passa.
 const OUTRA_VERSAO = /\b(ao vivo|en vivo|live|acustic[oa]|acoustic|unplugged|remix|rmx|mix|karaoke|playback|cover|tribut[eo]|homenagem|instrumental|demo|rehearsal|ensaio|outtake|alternate|alternative|take \d+|sessions?|re ?recorded|regravac\w+|rerecorded|taylors version|(?:nova )?versao|new version|sped up|slowed|nightcore|8d|lullaby|made famous|originally performed|in the style of|edit|extended|orchestral|sinfonic\w*|a ?cappella|dub|medley|pot pourri|\d{4} version|luau)\b/
 const MESMA_GRAVACAO = /\b(original|album|studio|stereo|mono|single|lp) (studio |album |stereo |mono |single )?(mix|version|take|edit)\b|\bversao (original|do album|de estudio)\b/g
@@ -93,16 +101,17 @@ function parecidas(a, b) {
 }
 export function compararLetra(transcrito, letra) {
   const T = Array.isArray(transcrito) ? transcrito : palavras(transcrito), L = palavras(letra)
-  if (T.length < 5 || !L.length) return { pares: 0, ordem: 0 }
+  if (T.length < 5 || !L.length) return { pares: 0, ordem: 0, novos: 0, provas: 0 }
   // cada par de palavras diferentes é comparado uma vez só
   const nT = new Map(), nL = new Map(), num = (m, v) => v.map(x => m.get(x) ?? (m.set(x, m.size), m.size - 1)), t = num(nT, T), l = num(nL, L), W = nL.size
   const igual = new Uint8Array(nT.size * W), kL = [...nL.keys()]
   let i = 0; for (const a of nT.keys()) { for (let j = 0; j < W; j++) if (parecidas(a, kL[j])) igual[i * W + j] = 1; i++ }
-  let n = 0
-  for (let i = 0; i + 1 < t.length; i++) { const a = t[i] * W, b = t[i + 1] * W; for (let j = 0; j + 1 < l.length; j++) if (igual[a + l[j]] && igual[b + l[j + 1]]) { n++; break } }
+  let n = 0; const visto = new Map() // refrão repetido é uma prova só: `novos` conta cada par diferente uma vez
+  for (let i = 0; i + 1 < t.length; i++) { const k = t[i] * nT.size + t[i + 1]; if (!visto.has(k)) { const a = t[i] * W, b = t[i + 1] * W; let tem = 0; for (let j = 0; j + 1 < l.length; j++) if (igual[a + l[j]] && igual[b + l[j + 1]]) { tem = 1; break } visto.set(k, tem) } n += visto.get(k) }
+  let provas = 0; for (const x of visto.values()) provas += x
   let v = new Uint16Array(l.length + 1), w = new Uint16Array(l.length + 1)
   for (const x of t) { const a = x * W; for (let j = 1; j <= l.length; j++) w[j] = igual[a + l[j - 1]] ? v[j - 1] + 1 : v[j] > w[j - 1] ? v[j] : w[j - 1]; [v, w] = [w, v] }
-  return { pares: n / (t.length - 1), ordem: v[l.length] / t.length }
+  return { pares: n / (t.length - 1), ordem: v[l.length] / t.length, novos: provas / visto.size, provas }
 }
 
 // ---------------------------------------------------------------- rede
@@ -361,7 +370,7 @@ export function criar({ fetch: f = globalThis.fetch, espera = ms => new Promise(
     const mbFora = grav === null
     if (grav && !grav.todas.length) {
       // título ou nome escrito de outro jeito: a busca do Deezer tolera erros
-      const c = (await calmo(deezerBusca(`${artist} ${title}`), [])).find(x => !outraVersao(x.title, '', title) && (mesmoArtista(x.artist, artist) || mesmoTitulo(x.title, title)))
+      const c = (await calmo(deezerBusca(`${artist} ${title}`), [])).find(x => !outraVersao(x.title, '', title) && (mesmoArtista(x.artist, artist) || quase(x.artist, artist)) && (mesmoTitulo(x.title, title) || quase(x.title, title)))
       if (c && !(mesmoArtista(c.artist, artist) && mesmoTitulo(c.title, title))) {
         const g2 = await calmo(doMesmoArtista(c.title, c.artist), null)
         if (g2?.todas.length) {

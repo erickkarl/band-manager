@@ -26,10 +26,15 @@ export async function release(r) {
 const MIN = Number(process.env.BM_LIVRE_GB || 0) * 1e9; // 0: nunca apaga sozinho
 const freeNow = () => { const d = fs.statfsSync(DATA); return d.bavail * d.bsize; };
 export const disk = () => { const d = fs.statfsSync(DATA); return { free: d.bavail * d.bsize, total: d.blocks * d.bsize, keep: MIN }; };
+/** Cabe um vídeo deste tamanho? Libera cópias antigas se precisar e deixa uma reserva para os cortes e o banco. */
+export async function fits(size, reserve = 2e9) {
+  if (MIN) await makeRoom(MIN + size);
+  return freeNow() - size > reserve;
+}
 let cleaning = false;
 /**
  * Com pouco espaço, libera as cópias mais antigas até sobrar BM_LIVRE_GB. Primeiro os ensaios já cortados; os que
- * ainda faltam revisar só depois de 14 dias parados, porque precisariam ser baixados de novo.
+ * ainda faltam revisar só 14 dias depois de baixados, porque precisariam ser baixados de novo.
  */
 export async function makeRoom(min = MIN, free = freeNow) {
   if (!min || cleaning || free() >= min) return 0;
@@ -40,7 +45,7 @@ export async function makeRoom(min = MIN, free = freeNow) {
       FROM rehearsals r WHERE r.source != '' AND r.drive_id != '' AND r.status IN ('pronto', 'erro') ORDER BY finished DESC, r.created, r.id`);
     for (const r of list) {
       if (free() >= min) break;
-      if (!here(r) || (!r.finished && Date.now() - Date.parse(`${r.created.replace(' ', 'T')}Z`) < 14 * 86400_000)) continue;
+      if (!here(r) || (!r.finished && Date.now() - fs.statSync(abs(r.source)).mtimeMs < 14 * 86400_000)) continue;
       try { await release(r); n++; } catch (e) { console.error('[espaço]', r.id, e.message); }
     }
   } finally { cleaning = false; }

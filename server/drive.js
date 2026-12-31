@@ -94,7 +94,7 @@ class Drive {
       if ((r.status === 429 || r.status >= 500 || limited) && i < tries) { await sleep(1000 * 2 ** i); continue; }
       let msg = body;
       try { msg = JSON.parse(body).error.message; } catch { /* resposta sem JSON */ }
-      throw Object.assign(new Error(/storageQuotaExceeded/.test(body) ? 'O Google Drive da banda está cheio.' : `Google Drive: ${String(msg).slice(0, 300)}`), { status: r.status });
+      throw Object.assign(new Error(/storageQuotaExceeded/.test(body) ? 'O Google Drive da banda está cheio.' : `Google Drive: ${String(msg).slice(0, 300)}`), { status: r.status, offline: r.status === 429 || r.status >= 500 || limited });
     }
   }
   async #json(url, opts) { return (await this.#call(url, opts)).json(); }
@@ -139,7 +139,7 @@ class Drive {
         const group = level.slice(i, i + 20), p = new URLSearchParams({ q: `(${group.map((f) => `${q(f)} in parents`).join(' or ')}) and (mimeType = '${FOLDER}' or mimeType contains 'video/') and trashed = false`, orderBy: 'modifiedTime desc', pageSize: '200', fields: `files(${LISTED})`, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
         seen += group.length;
         for (const f of (await this.#json(`/drive/v3/files?${p}`)).files) {
-          if (this.#mine(f) || f.id === skip) continue;
+          if (f.id === skip || (f.mimeType !== FOLDER && this.#mine(f))) continue; // nas pastas do app a banda também põe vídeos
           if (f.mimeType === FOLDER) next.push(f.id); else videos.push(f);
         }
       }
@@ -177,6 +177,7 @@ class Drive {
     if (f.capabilities && !f.capabilities.canAddChildren) throw new Error('Google Drive: esta conta não pode gravar nesta pasta. Peça permissão de edição ou escolha outra.');
     const before = this.band.drive_root;
     id = f.id; // "root" vira o id verdadeiro
+    if (get('SELECT 1 FROM bands WHERE id != ? AND drive_root = ?', this.id, id)) throw new Error('Outra banda já usa esta pasta. Escolha ou crie outra.');
     const where = await this.pathOf(id);
     if (before && before !== id) {
       for (const key of ['musicas', 'ensaios']) {
@@ -237,6 +238,7 @@ class Drive {
     let have = fs.existsSync(part) ? fs.statSync(part).size : 0;
     if (total - have > bavail * bsize * 0.95) throw new Error('Não há espaço livre suficiente no Band Manager para baixar este vídeo.');
     if (have > total) { fs.rmSync(part); have = 0; }
+    let best = have;
     for (let i = 0; have < total; i++) {
       try {
         const r = await this.#call(`/drive/v3/files/${encodeURIComponent(id)}?alt=media&${ALL}`, { headers: have ? { range: `bytes=${have}-` } : {} });
@@ -246,8 +248,11 @@ class Drive {
         }, fs.createWriteStream(part, { flags: have ? 'a' : 'w' }));
       } catch (e) {
         if (['ENOSPC', 'EACCES', 'EPERM', 'EIO', 'EBUSY', 'EISDIR', 'ENOENT'].includes(e.code)) throw new Error(e.code === 'ENOSPC' ? 'Acabou o espaço livre no Band Manager.' : 'Não consegui gravar o vídeo neste computador.', { cause: e });
-        if (e.status || i >= 5) throw e;
-        have = fs.existsSync(part) ? fs.statSync(part).size : 0;
+        if (e.status || e.offline) throw e;
+        const now = fs.existsSync(part) ? fs.statSync(part).size : 0;
+        if (now > best) { best = now; i = 0; } // só desiste quando nada anda
+        if (i >= 5) throw Object.assign(new Error('Sem conexão com o Google Drive.', { cause: e }), { offline: true });
+        have = now;
         await sleep(2000 * (i + 1));
       }
     }

@@ -55,8 +55,9 @@ O motor `claude` não tem terminal nem lê arquivos: recebe a busca na web e um 
 Vem do despejo público do [LRCLIB](https://lrclib.net) (letras enviadas por usuários). As letras têm direitos autorais: a base fica só no servidor da banda e nunca entra no repositório nem na imagem.
 
 ```
-node pesquisador/letras/baixar.mjs ultimo /tmp/despejo            # baixa e recomprime sem nunca abrir os 147 GB; para se restarem menos de 25 GB
-node --max-old-space-size=3000 pesquisador/letras/indexar.mjs /tmp/despejo /srv/band-manager/letras 3
+N="docker run --rm -v $PWD/pesquisador:/p:ro -v /tmp/despejo:/d -v /srv/band-manager/letras:/l node:26-slim node"
+$N /p/letras/baixar.mjs ultimo /d            # baixa e recomprime sem nunca abrir os 147 GB; para se restarem menos de 25 GB
+$N --max-old-space-size=3000 /p/letras/indexar.mjs /d /l 3
 chown -R 1500:1500 /srv/band-manager/letras && rm -r /tmp/despejo
 ```
 

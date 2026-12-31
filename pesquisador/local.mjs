@@ -135,6 +135,9 @@ let aoMedir = null;
 /** Para a bancada: recebe os tempos de cada resposta. */
 export function medir(f) { aoMedir = f; }
 
+let solta = 0; // quando a trava foi solta pela última vez
+const descansar = () => { clearTimeout(parado); parado = setTimeout(() => desligar(servidor), num('BM_LLAMA_PARADO', 300_000)); parado.unref(); };
+
 /**
  * Faz um pedido ao modelo e devolve o JSON já conferido contra o esquema. Um de cada vez; os outros esperam na fila.
  * Prazo de BM_LLAMA_PRAZO ms (4 min) por pedido, contado depois da fila e da trava.
@@ -144,7 +147,9 @@ export function perguntar({ sistema, texto, esquema, max = 500 }, { signal } = {
   const vez = fila.then(async () => {
     if (signal?.aborted) throw cancelado(signal);
     clearTimeout(parado);
-    const soltar = await travar(signal), prazo = AbortSignal.timeout(num('BM_LLAMA_PRAZO', 240_000));
+    // um respiro entre pedidos: a escuta tenta a trava a cada 0,5 s e precisa de uma brecha
+    if (process.env.BM_TRAVA) await new Promise(r => setTimeout(r, Math.max(0, solta + 700 - Date.now())));
+    const soltar = await travar(signal).catch(e => { descansar(); throw e; }), prazo = AbortSignal.timeout(num('BM_LLAMA_PRAZO', 240_000));
     const fim = signal ? AbortSignal.any([signal, prazo]) : prazo;
     try {
       for (let tentativa = 1; ; tentativa++) {
@@ -159,8 +164,8 @@ export function perguntar({ sistema, texto, esquema, max = 500 }, { signal } = {
       if (prazo.aborted && !signal?.aborted) { await desligar(servidor); throw new Error('modelo local: passou do prazo', { cause: e }); }
       throw e;
     } finally {
-      soltar();
-      parado = setTimeout(() => desligar(servidor), num('BM_LLAMA_PARADO', 300_000)); parado.unref();
+      soltar(); solta = Date.now();
+      descansar();
     }
   });
   fila = vez.catch(() => {});

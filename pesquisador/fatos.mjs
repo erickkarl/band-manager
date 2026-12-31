@@ -79,6 +79,8 @@ export async function original(titulo, candidatos, m, { prazo = 90000, guardar }
     let r = guardar?.ler(k)
     // passou do prazo: a busca termina sozinha e o que ela achar fica guardado para o próximo pedido
     if (!r) r = await noPrazo(Promise.resolve(m.referencia({ title: t, artist: c.artist })).then(r => { if (r && r.confidence >= 0.5) guardar?.por(k, r); return r }), fim - Date.now(), null)
+    const de = r?.pedido ?? r // resposta sobre outra música ou outro artista não serve
+    if (r && !(mesmoTitulo(de.title, titulo) && mesmoArtista(de.artist, c.artist) && mesmoTitulo(r.title, titulo))) r = null
     if (r) refs.push(r)
     if (r && r.confidence >= 0.8 && !r.avisos?.length) break
     if (r && r.original === false && r.confidence >= 0.6) break // já achou uma anterior com prova

@@ -84,6 +84,7 @@ Pode ir em `data/config.env`, uma por linha, ou no ambiente.
 | `BM_CORTES` | `./cortes/cortes.js` | Módulo que separa música de conversa (sem ele, o volume decide) |
 | `BM_PARADO` | 900000 | Tempo sem avanço (ms) para refazer uma análise de áudio travada |
 | `BM_PYTHON`, `BM_MODELOS` | dentro de `ouvir/` | Python e modelos usados por ele |
+| `BM_APARELHO` | `cpu`; no Windows, `cuda` | Onde a escuta roda. Windows sem placa NVIDIA: use `cpu`, também no terminal ao baixar os modelos |
 
 ## Para quem mexe no código
 

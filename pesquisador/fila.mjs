@@ -10,7 +10,7 @@ export const BASE = () => path.resolve(process.env.BM_FILA || process.env.BM_QUE
 export const pedidos = () => path.join(BASE(), 'pedidos'), respostas = () => path.join(BASE(), 'respostas')
 const INST = ['voz', 'guitarra', 'violao', 'baixo', 'bateria', 'percussao', 'teclado', 'sopro', 'outro', '']
 const KIND = ['partitura', 'tablatura', 'cifra', 'letra', 'tutorial', 'audio', 'outro']
-export const ACORDE = /^[A-G][#b]?(m|min|maj|M|dim|aug|sus|add|º|°|\+|-)?[0-9]{0,2}(M|maj|sus|add|b|#|\(|\)|\+|-|[0-9])*(\/[A-G0-9][#b]?[0-9]?)?$/
+export const ACORDE = /^[A-G][#b]?(m|min|maj|M|dim|aug|sus|add|º|°|ø|\+|-)?[0-9]{0,2}(M|maj|sus|add|b|#|\(|\)|\+|-|[0-9])*(\/[A-G0-9][#b]?[0-9]?)?$/
 export const ler = f => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\ufeff/, ''))
 export const idBom = id => typeof id === 'string' && /^[\w.-]{1,120}$/.test(id) && !id.includes('..')
 export const pedido = id => { if (!idBom(id)) throw new Error('id inválido'); return ler(path.join(pedidos(), id + '.json')) }

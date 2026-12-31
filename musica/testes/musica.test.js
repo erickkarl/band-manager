@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { criar, mesmoTitulo, mesmoArtista, outraVersao, semelhancaLetra, afinacao, instrumentoSongsterr, limparLetra, lerHarmonia, normal } from '../musica.js'
+import { criar, mesmoTitulo, mesmoArtista, outraVersao, semelhancaLetra, afinacao, instrumentoSongsterr, compararLetra, quase, limparLetra, lerHarmonia, normal } from '../musica.js'
 
 const gravado = JSON.parse(fs.readFileSync(new URL('./gravado.json', import.meta.url), 'utf8'))
 const semEspera = async () => {}
@@ -179,4 +179,15 @@ test('harmonia: tom, BPM, compasso e progressão curta de cada parte; página de
   const em = b => `<p>Key E Minor Tempo ${b} BPM Meter 4/4</p>`, varia = lerHarmonia('<title>Rua vazia by Banda Teste Chords, x</title>' + [74, 74, 83, 83, 84].map(em).join(' '), { title: 'Rua vazia', artist: 'Banda Teste' })
   assert.equal(varia.bpm, 83); assert.equal(varia.bpmVaria, true)
   assert.equal(lerHarmonia(html, { title: 'Rua vazia', artist: 'Outra' }), null); assert.equal(lerHarmonia('<title>404</title>', { title: 'x', artist: 'y' }), null)
+})
+
+test('refrão repetido é uma prova só', () => {
+  const canto = 'pela primeira vez '.repeat(12) + 'ninguem mais escuta o vento daquela janela aberta', outra = 'eu sei que foi pela primeira vez que o barco voltou ao porto'
+  const c = compararLetra(canto, outra); assert.ok(c.pares > 0.5); assert.ok(c.novos < 0.3, `${c.novos}`)
+  assert.equal(compararLetra(canto, canto).novos, 1)
+})
+
+test('título ou artista escrito errado é tolerado; outra música do mesmo artista, não', () => {
+  assert.ok(quase('Legiao Urbna', 'Legião Urbana')); assert.ok(quase('Tenpo Perdido', 'Tempo Perdido'))
+  assert.ok(!quase('Grande Sucesso', 'Musica Rara')); assert.ok(!quase('Hello', 'Help')); assert.ok(!quase('', 'x'))
 })

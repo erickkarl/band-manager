@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { makeWav, makeVideo } from './fixture.js';
 import { fakeGoogle } from './fake-google.js';
-import { readFileName } from '../server/nomes.js';
+import { readFileName, localDay } from '../server/nomes.js';
 
 test('data e título pelo nome do arquivo', () => {
   const at = '2026-12-20T22:00:00Z', r = (n, c = at) => { const x = readFileName(n, c); return [x.title, x.date, x.sure]; };
@@ -15,7 +15,8 @@ test('data e título pelo nome do arquivo', () => {
   assert.deepEqual(r('Ensaio 05.12.2026 garagem.MOV'), ['Ensaio garagem', '2026-12-05', true]);
   assert.deepEqual(r('VID_20261219_203011.mp4'), ['Ensaio', '2026-12-19', true]);
   assert.deepEqual(r('20261219203011.mp4'), ['Ensaio', '2026-12-19', true]);
-  assert.deepEqual(r('PXL_20261219_203011123.mp4').slice(1), ['2026-12-19', true]);
+  assert.deepEqual(r('PXL_20261219_203011123.mp4').slice(1), [localDay('2026-12-19T20:30:11Z'), true]);
+  assert.deepEqual(r('PXL_20261220_003011123.mp4').slice(1), [localDay('2026-12-20T00:30:11Z'), true], 'o Pixel escreve a hora UTC');
   assert.deepEqual(r('2026-12-19 pré-produção.mp4'), ['Pré-produção', '2026-12-19', true]);
   assert.deepEqual(r('WhatsApp Video 2026-12-19 at 20.30.11.mp4'), ['Ensaio', '2026-12-19', true]);
   assert.deepEqual(r('ensaio dia 19 de dezembro.mp4').slice(1), ['2026-12-19', true]);
@@ -86,4 +87,8 @@ test('o que o app gravou no Drive não volta como vídeo novo', async () => {
   const { segments: [g] } = await api('GET', '/rehearsals/1'); await api('PATCH', `/segments/${g.id}`, { title: 'Rua Molhada' }); await api('POST', '/rehearsals/1/cut', { ids: [g.id] });
   await until(async () => (await api('GET', '/rehearsals/1')).segments.some((s) => s.status === 'pronto'), 'corte'); await pause(1500);
   assert.equal((await api('GET', '/rehearsals')).length, 3); assert.equal(google.log.deletes, 0); assert.deepEqual(google.log.foreign, []);
+  // mas o que a banda põe dentro de uma pasta criada pelo app entra
+  const made = [...google.files.values()].find((f) => f.name === 'Ensaios' && f.appProperties?.bandmanager); assert.ok(made);
+  put('dentro', 'ensaio 18-12.mp4', '2026-12-18T22:00:00Z', { parents: [made.id] });
+  await until(() => ready(4), 'vídeo posto na pasta Ensaios');
 });

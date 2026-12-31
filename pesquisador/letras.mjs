@@ -76,7 +76,9 @@ export function confianca({ pares, ordem, peso, folga, n }) {
 // Conversa de ensaio antes ou depois do canto também se parece com alguma letra e esconde a música. Quando o texto inteiro
 // não dá certeza, procura também em janelas dele e fica com a que teve a resposta mais segura.
 const JANELA = 45, PASSO = 25, JANELAS = 14
+// `inteiro` diz quanto do texto todo a letra sustenta: uma frase comum repetida no refrão enche a janela, mas não o resto.
 export function buscar(texto, o = {}) {
+  o = { ...o, todo: palavras(texto).slice(0, 400) }
   const tudo = procurar(texto, o), p = String(texto ?? '').split(/\s+/).filter(Boolean); if (!disponivel() || tudo[0]?.confianca >= 0.9 || p.length < JANELA + 10) return tudo
   let melhor = tudo; const passo = Math.max(PASSO, Math.ceil((p.length - JANELA) / (JANELAS - 1)))
   for (let i = 0; i < p.length - PASSO; i += passo) { const v = procurar(p.slice(i, i + JANELA).join(' '), o); if ((v[0]?.confianca ?? 0) > (melhor[0]?.confianca ?? 0)) melhor = v }
@@ -84,7 +86,7 @@ export function buscar(texto, o = {}) {
 }
 // `sem` ({ trios, titulo }) faz de conta que essa música não está na base, nem outra gravação dela nem pot-pourri que a
 // contenha: é como medir.mjs vê o que acontece com música desconhecida.
-function procurar(texto, { quantas = 8, candidatos = 30, bruto = false, sem = null } = {}) {
+export function procurar(texto, { quantas = 8, candidatos = 30, bruto = false, sem = null, todo = null } = {}) {
   if (!disponivel()) return []
   abrir()
   const { v } = codigos(String(texto ?? ''), 700); if (v.length < 6) return []
@@ -125,7 +127,7 @@ function procurar(texto, { quantas = 8, candidatos = 30, bruto = false, sem = nu
     const comum = [...vezes].sort((a, b) => b[1] - a[1])[0][0], iguais = quem.filter(f => chaveTitulo(f.title) === comum), r = iguais[0], escritas = new Map()
     for (const f of iguais) { const t = f.title.trim(), k = /[([]| - |feat/i.test(t) ? 0.01 : 1; escritas.set(t, (escritas.get(t) ?? 0) + k) }
     const nome = [...escritas].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0]
-    const o = { title: nome, artist: r.artist, duration: r.duration, id: r.id, pares: m.pares, ordem: m.ordem, peso: m.peso, folga, n: T.length }
+    const o = { title: nome, artist: r.artist, duration: r.duration, id: r.id, pares: m.pares, ordem: m.ordem, novos: m.novos, provas: m.provas, inteiro: !todo || todo.length <= T.length ? m.novos : i ? 0 : compararLetra(todo, m.plain).novos, peso: m.peso, folga, n: T.length }
     return { ...o, confianca: confianca(o), url: 'https://lrclib.net/api/get/' + r.id, artistas: artistas.slice(0, 12).map(a => { const f = limpa(a.faixas); return { artist: a.artist, title: f.title, n: Math.round(a.n * 10) / 10, duration: f.duration, id: f.id } }), ...(bruto ? { docs: g.itens.map(x => x.linhas[0].doc) } : {}) }
   })
   return saida

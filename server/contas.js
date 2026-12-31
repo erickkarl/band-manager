@@ -59,7 +59,13 @@ setInterval(() => { for (const [k, f] of failures) if (f.until < Date.now()) fai
 export function clientIp(req) {
   const peer = req.socket.remoteAddress || '';
   if (!/^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(peer)) return peer;
-  return String(req.headers['x-forwarded-for']?.split(',').at(-1) || peer).trim().slice(0, 60);
+  return network(String(req.headers['x-forwarded-for']?.split(',').at(-1) || peer).trim().slice(0, 60));
+}
+/** Uma casa ou servidor com IPv6 tem 2^64 endereços: conta como uma origem só. */
+export function network(ip) {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [a, b] = ip.split('::').map((s) => s.split(':').filter(Boolean));
+  return [...a, ...(b ? [...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : [])].slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(':');
 }
 export async function login(req, res, body) {
   const name = text(body.login, 60).toLowerCase(), ip = clientIp(req), pair = `${name}|${ip}`;

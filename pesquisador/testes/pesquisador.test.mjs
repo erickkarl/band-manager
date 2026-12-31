@@ -71,6 +71,8 @@ test('original: a gravação mais antiga entre os artistas que têm a letra; emp
   const r = await fatos.original('X', [{ artist: 'A', title: 'X', n: 9 }, { artist: 'B', title: 'X', n: 4 }, { artist: 'C', title: 'X', n: 3 }], m)
   assert.equal(r.artist, 'B'); assert.ok(r.avisos.some(a => a.includes('mesmo ano')))
   assert.equal(await fatos.original('X', [{ artist: 'A', n: 1 }], { referencia: async () => { throw new Error('fora') } }), null)
+  // a fonte respondeu sobre outra música, ou sobre outro artista: não troca o que a letra já disse
+  for (const errada of [{ title: 'Grande Sucesso', artist: 'A' }, { title: 'X', artist: 'Outra Pessoa' }]) assert.equal(await fatos.original('X', [{ artist: 'A', n: 1 }], { referencia: async () => ({ ...errada, year: 1990, confidence: .8, avisos: [] }) }), null)
 })
 test('robots.txt e endereço interno', async () => {
   const r = 'User-agent: *\nDisallow: /privado\nAllow: /privado/livre\n'

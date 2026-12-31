@@ -74,8 +74,8 @@ export async function readAnswers(done) {
           console.error('[resposta]', r.id, e.message);
         }
       } catch { continue; }
-      forget(r.id);
       await give(r, a && a.id === r.id && typeof a === 'object' ? a : null, done);
+      forget(r.id); // só depois de usada: se o app cair no meio, ela é lida de novo
     }
   } finally { reading = false; }
 }

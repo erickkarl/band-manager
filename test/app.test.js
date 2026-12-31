@@ -77,8 +77,17 @@ test('contas, convites e permissões', async () => {
   assert.equal((await stranger('POST', `/invite/${undo}`, { name: 'B', login: 'beto', pass: '12345678' })).status, 409); // nome de usuário repetido não gasta o convite
   assert.equal((await admin.ok('GET', '/invites')).length, 1);
   await admin.ok('DELETE', `/invites/${open.id}`); await status(stranger, 'POST', `/invite/${undo}`, 410, { name: 'F', login: 'fff', pass: '12345678' });
+  // link de senha: só o mais novo vale, e nenhum sobrevive à troca
+  const people = (await admin.ok('GET', '/band')).members, beto = people.find((m) => m.login === 'beto').id, link = async () => (await admin.ok('POST', `/members/${beto}/reset`)).path.split('/').pop();
+  const old = await link(), fresh = await link(), again = client(); await status(stranger, 'POST', `/invite/${old}`, 410, { pass: 'roubada-123' });
+  await again.ok('POST', `/invite/${fresh}`, { pass: 'outra-senha' }); await status(stranger, 'POST', `/invite/${fresh}`, 410, { pass: 'roubada-123' });
+  const late = await link(); await again.ok('PATCH', '/me', { pass: 'outra-senha', newPass: 'outra-senha-2' }); await status(stranger, 'POST', `/invite/${late}`, 410, { pass: 'roubada-123' });
+  await member.ok('POST', '/login', { login: 'beto', pass: 'outra-senha-2' });
+  // quem deixa de administrar não volta com um convite guardado
+  await admin.ok('PATCH', `/members/${beto}`, { role: 'admin' }); const kept = (await member.ok('POST', '/invites', { role: 'admin' })).path.split('/').pop();
+  await admin.ok('PATCH', `/members/${beto}`, { role: 'membro' }); await status(stranger, 'POST', `/invite/${kept}`, 410, { name: 'G', login: 'ggg', pass: '12345678' });
   for (let i = 0; i < 8; i++) await status(stranger, 'POST', '/login', 401, { login: 'beto', pass: 'errada' });
-  await status(stranger, 'POST', '/login', 429, { login: 'beto', pass: 'outra-senha' });
+  await status(stranger, 'POST', '/login', 429, { login: 'beto', pass: 'outra-senha-2' });
   for (const u of ['/..%2fserver%2findex.js', '/..%5cserver%5cindex.js', '/..%2fdata%2fband.db']) assert.equal((await fetch(ORIGIN + u)).status, 404);
 });
 

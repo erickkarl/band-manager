@@ -22,6 +22,7 @@ for (const k of ['google_id', 'google_secret']) run('INSERT INTO settings (key, 
 function rehearsal(id, { created, seg = 'pronto', drive = 10, bytes = 10 }) {
   const f = `r${id}.mp4`;
   fs.writeFileSync(abs(f), Buffer.alloc(bytes));
+  const when = new Date(`${created.replace(' ', 'T')}Z`); fs.utimesSync(abs(f), when, when);
   if (drive !== null) sizes[`d${id}`] = drive;
   run("INSERT INTO rehearsals (id, band_id, title, date, source, drive_id, status, created) VALUES (?, 1, 'E', '2026-01-01', ?, ?, 'pronto', ?)", id, f, `d${id}`, created);
   run('INSERT INTO segments (rehearsal_id, start, end, status) VALUES (?, 0, 60, ?)', id, seg);
@@ -34,6 +35,7 @@ test('libera na ordem certa e para quando já há espaço', async () => {
   rehearsal(2, { created: '2026-02-01 10:00:00' });
   rehearsal(3, { created: '2026-03-01 10:00:00', drive: 4 }); // cópia do Drive incompleta: não pode sair
   rehearsal(4, { created: now, seg: 'sugerido' }); // chegou agora e ninguém revisou
+  rehearsal(6, { created: '2026-01-15 10:00:00', seg: 'sugerido' }); fs.utimesSync(abs('r6.mp4'), new Date(), new Date()); // antigo, mas baixado de novo agora
   rehearsal(5, { created: '2026-04-01 10:00:00', drive: null }); // sumiu do Drive
   let free = 0;
   assert.equal(await makeRoom(0, () => free), 0); // desligado
@@ -45,4 +47,5 @@ test('libera na ordem certa e para quando já há espaço', async () => {
   run("INSERT INTO jobs (type, ref) VALUES ('escutar', 3)"); sizes.d3 = 10;
   assert.equal(await makeRoom(100, () => free), 0); // ainda há trabalho com este vídeo
   assert.deepEqual(left(), [3, 4, 5]);
+  assert.ok(fs.existsSync(abs('r6.mp4')));
 });

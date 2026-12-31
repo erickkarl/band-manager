@@ -38,8 +38,10 @@ export async function identificarComClaude(ped, duvidosos, { prazo, signal }) {
     const c = await compararCom(t.texto, { title, artist }), conf = c ? confiancaRepertorio(c) : 0
     const fonte = c?.url ?? (abertas.some(a => a.ok && a.url === x.fonte) ? x.fonte : '')
     // sem letra para conferir vira só sugestão: abaixo de 0.6 o app não cria a música sozinho
-    const confianca = c ? (c.pares >= 0.12 ? Math.min(conf, 0.9) : 0) : fonte ? 0.3 : 0; if (confianca < 0.25) continue
     const s = (ped.repertorio ?? []).find(s => mesmoTitulo(s.title, title) && (!s.artist || !artist || mesmoArtista(s.artist, artist)))
+    // devolver o palpite da base não é prova nova: a base já o tinha comparado e achado pouco
+    const repetida = !s && duvidosos.some(d => String(d.trecho) === String(t.trecho) && d.title && mesmoTitulo(d.title, title))
+    const confianca = c ? (c.pares >= 0.12 ? Math.min(conf, repetida ? 0.55 : 0.9) : 0) : fonte ? 0.3 : 0; if (confianca < 0.25) continue
     saida.push({ trecho: t.trecho, title: s?.title ?? title, artist: artist || s?.artist || '', song_id: s?.id ?? null, confianca, prova: c ? `${Math.round(c.pares * 100)}% dos pares de palavras vizinhas batem com a letra` : 'achada por busca, sem letra aberta para comparar', fonte })
   }
   return saida

@@ -36,6 +36,7 @@ export function readFileName(name, created) {
   /** Sem o ano: o mais recente que já passou, e só se faz pouco tempo ("take 1-2" não é 1º de fevereiro). */
   const near = (m, d) => { for (const y of [at.getFullYear(), at.getFullYear() - 1]) { const r = make(y, m, d, at.getTime() - 180 * 86400_000); if (r) return r; } return ''; };
   const rules = [
+    [/\bpxl_(20\d\d)(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)\d*/g, (m) => localDay(new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])))], // o Pixel escreve a hora de Londres
     [/(?<!\d)((?:19|20)\d\d)([-_. ]?)(\d\d)\2(\d\d)(?=\D|\d{6}(?!\d)|$)/g, (m) => make(+m[1], +m[3], +m[4], OLD)],
     [/(?<!\d)(\d{1,2})([-_. ])(\d{1,2})\2((?:20)?\d\d)(?!\d)/g, (m) => make(m[4].length === 2 ? 2000 + +m[4] : +m[4], +m[3], +m[1], OLD)],
     [/(?<!\d)(\d{1,2})(?:º|o)?[-_. ]*(?:de[-_. ]+)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*(?:[-_. ]+(?:de[-_. ]+)?(20\d\d))?(?![\p{L}\d])/gu, (m) => { const mo = MONTHS.indexOf(m[2]) + 1; return m[3] ? make(+m[3], mo, +m[1], OLD) : near(mo, +m[1]); }],
