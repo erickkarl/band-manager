@@ -1,0 +1,15 @@
+node_modules/
+data/
+.claude/
+.venv/
+.venv2/
+modelos/
+bancada/dados/
+bancada/saida/
+bancada/externo/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
+config.env
+.env

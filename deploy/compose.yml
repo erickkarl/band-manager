@@ -1,0 +1,65 @@
+# Band Manager em um servidor Linux. Uso: veja deploy/LEIA-ME.md
+name: band-manager
+
+x-comum: &comum
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+services:
+  caddy:
+    <<: *comum
+    image: caddy:2-alpine
+    network_mode: host
+    cap_add: [NET_BIND_SERVICE]
+    environment: { ENDERECO: "${ENDERECO:?defina ENDERECO no arquivo .env}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${BASE:-/srv/band-manager}/caddy/data:/data
+      - ${BASE:-/srv/band-manager}/caddy/config:/config
+
+  # Fala só com o próprio servidor (127.0.0.1); quem atende a internet é o caddy.
+  app:
+    <<: *comum
+    image: band-manager-app
+    build: { context: .., dockerfile: deploy/Dockerfile, target: app }
+    network_mode: host
+    read_only: true
+    tmpfs: ["/tmp:size=3g,mode=1777"]
+    mem_limit: 9g
+    environment:
+      TZ: ${FUSO:-America/Sao_Paulo}
+      PUBLIC_URL: https://${ENDERECO}
+      BM_LIVRE_GB: ${LIVRE_GB:-40}
+    volumes:
+      - ${BASE:-/srv/band-manager}/dados:/dados
+      - ${BASE:-/srv/band-manager}/fila:/fila
+      - ${BASE:-/srv/band-manager}/modelos:/modelos:ro
+
+  # Lê a web e responde a fila. Rede própria: sai para a internet e não alcança o app, nem enxerga os dados da banda.
+  pesquisador:
+    <<: *comum
+    image: band-manager-pesquisador
+    build:
+      context: ..
+      dockerfile: pesquisador/Dockerfile
+      args: { LLAMA: "${PESQUISADOR_LLAMA:-scratch}" }
+    read_only: true
+    tmpfs: ["/tmp:size=512m,mode=1777"]
+    mem_limit: ${PESQUISADOR_MEM:-1g}
+    cpu_shares: 256                            # quem espera um corte ou um nome passa na frente
+    pids_limit: 300
+    stop_grace_period: 15s
+    environment:
+      TZ: ${FUSO:-America/Sao_Paulo}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      BM_CLAUDE_MODELO: ${CLAUDE_MODELO:-sonnet}
+      BM_MODELO: ${PESQUISADOR_MODELO:-}
+      BM_LLAMA_FIOS: ${PESQUISADOR_FIOS:-}      # vazio: usa os núcleos que estiverem livres
+      BM_TRAVA: /fila/pesado.trava             # a mesma do app: a escuta e o modelo de texto não rodam juntos
+    volumes:
+      - ${BASE:-/srv/band-manager}/fila:/fila
+      - ${BASE:-/srv/band-manager}/letras:/letras:ro
+      - ${BASE:-/srv/band-manager}/pesquisador:/estado
+      - ${BASE:-/srv/band-manager}/modelos/texto:/modelo:ro

@@ -1,0 +1,37 @@
+[project]
+name = "cortes"
+version = "0.2.0"
+description = "Band Manager: onde cada música começa e termina no ensaio"
+requires-python = ">=3.12,<3.14"
+# Em uso bastam estes dois: o ambiente do ouvir/ já os tem, e BM_CORTES_PYTHON pode apontar para ele.
+dependencies = [
+  "numpy>=2,<2.6",
+  "onnxruntime>=1.22",
+]
+
+# Só para gerar ensaios, treinar e medir (cortes/bancada).
+[dependency-groups]
+dev = [
+  "torch>=2.9",
+  "torchaudio>=2.9",
+  "safetensors",
+  "scipy",
+  "numba>=0.63",
+  "soundfile>=0.13",
+  "soxr>=1.0",
+  "onnx",
+  "pyyaml",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux'", "sys_platform == 'win32'"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }

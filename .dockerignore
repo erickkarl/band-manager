@@ -1,0 +1,14 @@
+*
+!package.json
+!package-lock.json
+!server
+!public
+!musica
+!ouvir
+!cortes
+!test
+**/bancada
+**/testes
+**/.venv
+**/modelos
+**/__pycache__

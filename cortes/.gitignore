@@ -1,0 +1,7 @@
+.venv/
+modelos/
+bancada/dados/
+bancada/saida/
+__pycache__/
+*.pyc
+.pytest_cache/

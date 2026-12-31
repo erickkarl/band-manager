@@ -1,0 +1,11 @@
+*
+!package.json
+!musica
+!pesquisador
+**/testes
+**/bancada
+**/node_modules
+pesquisador/estado
+pesquisador/letras/base
+pesquisador/modelo/pesos
+pesquisador/modelo/bin
