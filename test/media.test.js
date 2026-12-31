@@ -22,6 +22,12 @@ test('acha as três músicas com erro menor que 2 s em cada borda', async () => 
   });
   fs.rmSync(dir, { recursive: true });
 });
+test('nome e lugar vêm do arquivo quando ele traz; coordenadas não viram lugar', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')), make = (name, ...tags) => { const f = path.join(dir, name); spawnSync(FFMPEG, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=d=1:s=160x90', '-f', 'lavfi', '-i', 'sine=d=1', '-shortest', ...tags.flatMap((t) => ['-metadata', t]), f]); return f; };
+  const a = await probe(make('a.mkv', 'title=Ensaio aberto', 'location=Estúdio da esquina')); assert.deepEqual([a.title, a.place], ['Ensaio aberto', 'Estúdio da esquina']);
+  const b = await probe(make('b.mkv', 'location=+12.3456-045.6789/')); assert.deepEqual([b.title, b.place], ['', '']);
+  fs.rmSync(dir, { recursive: true });
+});
 test('uma lista de reprodução disfarçada de vídeo não abre outros arquivos', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')), secret = path.join(dir, 'outra.ts'), trick = path.join(dir, 'x.mp4');
   spawnSync(FFMPEG, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=d=2:s=160x90', '-f', 'lavfi', '-i', 'sine=d=2', '-shortest', secret]);

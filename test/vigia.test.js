@@ -83,6 +83,16 @@ test('vídeo novo entra; com o vigia desligado, espera; ao ligar, entra', async 
   assert.deepEqual((await api('GET', '/rehearsals/new?agora')).find((f) => f.id === 'outro')?.alone, false);
   await api('PATCH', '/band', { auto_add: true }); await until(() => ready(3), 'ao ligar');
 });
+test('quem adiciona só escolhe o vídeo: a data vem do arquivo e nada é perguntado', async () => {
+  await api('PATCH', '/band', { auto_add: false });
+  put('mao1', 'ensaio 27-12.mp4', '2026-12-28T10:00:00Z'); put('mao2', 'GX010099.MP4', '2026-12-27T15:00:00Z');
+  const a = await api('POST', '/rehearsals/drive', { drive_id: 'mao1' }), b = await api('POST', '/rehearsals/drive', { drive_id: 'mao2' });
+  const x = await api('GET', `/rehearsals/${a.id}`), y = await api('GET', `/rehearsals/${b.id}`);
+  assert.deepEqual([x.title, x.date, x.location, x.auto], ['Ensaio', '2026-12-27', '', 0]); assert.deepEqual([y.date, y.auto], ['2026-12-27', 3]);
+  await until(() => ready(5), 'os dois'); await api('PATCH', `/rehearsals/${b.id}`, { date: '2026-12-26' }); assert.equal((await api('GET', `/rehearsals/${b.id}`)).auto, 0);
+  for (const r of [a, b]) await api('DELETE', `/rehearsals/${r.id}`);
+  await api('PATCH', '/band', { auto_add: true });
+});
 test('o que o app gravou no Drive não volta como vídeo novo', async () => {
   const { segments: [g] } = await api('GET', '/rehearsals/1'); await api('PATCH', `/segments/${g.id}`, { title: 'Rua Molhada' }); await api('POST', '/rehearsals/1/cut', { ids: [g.id] });
   await until(async () => (await api('GET', '/rehearsals/1')).segments.some((s) => s.status === 'pronto'), 'corte'); await pause(1500);

@@ -50,6 +50,8 @@ export async function probeAudio(file) {
   if (!j.streams.some((s) => s.codec_type === 'audio')) throw new Error('O arquivo não tem áudio.');
   return { duration: Number(j.format.duration) };
 }
+/** Lugar escrito por extenso no arquivo. Só coordenadas não servem de nome e podem ser o endereço de alguém: ficam de fora. */
+const placeIn = (tags) => Object.entries(tags).filter(([k, v]) => /location/i.test(k) && !/accuracy|iso6709|date/i.test(k) && /\p{L}{3}/u.test(v)).map(([, v]) => String(v).trim())[0] || '';
 export async function probe(file) {
   const j = await describeFile(file);
   const v = j.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
@@ -62,6 +64,7 @@ export async function probe(file) {
     vcodec: v.codec_name, acodec: a.codec_name, pixFmt: v.pix_fmt,
     container: j.format.format_name,
     recordedAt: j.format.tags?.creation_time || null,
+    title: String(j.format.tags?.title || ''), place: placeIn(j.format.tags || {}),
   };
 }
 

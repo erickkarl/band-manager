@@ -66,11 +66,14 @@ export function cobre(a, b, quanto = 0.5) { if (a.size > b.size) [a, b] = [b, a]
 const limpa = v => [...v].sort((a, b) => outraVersao(a.title) - outraVersao(b.title) || a.title.length - b.title.length)[0]
 const NINGUEM = /various artists|v[áa]rios artistas|unknown|desconhecido|karaok|tribute|cover/i // não é quem canta
 
-/** Quanto confiar, 0..1. Ajustada em letras/medir.mjs com letras corrompidas como a transcrição corrompe. */
-export function confianca({ pares, ordem, peso, folga, n }) {
-  const z = -6.7 + 4.32 * pares + 4.51 * ordem + 5.96 * peso + 7.53 * folga - 0.64 * Math.log(Math.min(n, 150) / 20)
-  // quase nenhuma palavra em sequência: palavras soltas em comum não são prova, no máximo um palpite
-  return Math.min(pares < 0.12 ? (peso < 0.05 ? 0.3 : 0.55) : 0.99, Math.round(1000 / (1 + Math.exp(-z))) / 1000)
+/**
+ * Quanto confiar, 0..1. Pesos de letras/ajustar.mjs, com letras corrompidas como a transcrição corrompe.
+ * Conta pares diferentes, não repetidos, e quanto do texto todo a letra explica: um refrão de frase comum não basta.
+ */
+export function confianca({ pares, ordem, peso, folga, inteiro, provas }) {
+  const z = -8.13 + 2.33 * ordem + 3.82 * peso + 9.37 * folga + 4.51 * inteiro + 0.66 * Math.log1p(provas)
+  // quase nada em sequência, ou só num canto do texto: no máximo um palpite
+  return Math.min(pares < 0.12 && peso < 0.05 ? 0.3 : pares < 0.12 || inteiro < 0.12 ? 0.55 : 0.99, Math.round(1000 / (1 + Math.exp(-z))) / 1000)
 }
 
 // Conversa de ensaio antes ou depois do canto também se parece com alguma letra e esconde a música. Quando o texto inteiro

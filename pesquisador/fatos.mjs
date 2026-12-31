@@ -36,10 +36,10 @@ export async function letrasDe({ title, artist }, rede = globalThis.fetch) {
 export async function compararCom(texto, musica, rede, lidas = letrasDe(musica, rede)) {
   const T = palavras(texto).slice(0, 400)
   const m = (await lidas).map(f => ({ ...f, ...compararLetra(T, f.plain) })).sort((a, b) => b.pares + b.ordem - a.pares - a.ordem)[0]
-  return m ? { title: m.title, artist: m.artist, duration: m.duration, id: m.id, pares: m.pares, ordem: m.ordem, n: T.length, url: 'https://lrclib.net/api/get/' + m.id } : null
+  return m ? { title: m.title, artist: m.artist, duration: m.duration, id: m.id, pares: m.pares, novos: m.novos, ordem: m.ordem, n: T.length, url: 'https://lrclib.net/api/get/' + m.id } : null
 }
 // O repertório é uma lista curta: a chance de acertar por acaso é bem menor que na base inteira.
-export const confiancaRepertorio = c => Math.min(0.99, Math.round(1000 / (1 + Math.exp(-(-6.5 + 16 * c.pares + 6 * c.ordem)))) / 1000)
+export const confiancaRepertorio = c => Math.min(0.99, Math.round(1000 / (1 + Math.exp(-(-6.5 + 16 * c.novos + 6 * c.ordem)))) / 1000)
 
 const pct = x => Math.round(x * 100) + '%'
 const provaDe = c => `${pct(c.pares)} dos pares de palavras vizinhas batem com a letra`

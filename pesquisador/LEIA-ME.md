@@ -74,26 +74,25 @@ Ficam de fora: instrumentais, letras com menos de 15 palavras e as escritas fora
 
 ### Acerto
 
-`letras/medir.mjs` corta pedaços de 40 a 120 palavras de letras da base, estraga como a transcrição estraga (metade dos erros é palavra que some, metade é palavra trocada) e procura. Depois finge que a música, suas regravações e os pot-pourris que a contêm não existem: aí o certo é não responder. "Aceita" é confiança de 0,6 para cima, o que o app usa sem perguntar.
+`letras/colher.mjs` corta pedaços de 40 a 120 palavras e letras inteiras da base (português, inglês e espanhol), estraga como a transcrição estraga (metade dos erros é palavra que some, metade é palavra trocada), às vezes põe conversa de ensaio em volta, e procura. Metade das vezes finge que a música, suas regravações e os pot-pourris que a contêm não existem: aí o certo é não responder. `letras/ajustar.mjs` acerta os pesos de `confianca()` com metade dos casos e mede na outra. "Aceita" é confiança de 0,6 para cima, o que o app usa sem perguntar.
 
-| Palavras erradas | Só letra, português | Só letra, inglês | Com conversa de ensaio, português | Com conversa, inglês |
-|---|---|---|---|---|
-| 20% | 100% / 100% | 100% / 100% | 97,5% / 97,5% | 97,5% / 97,5% |
-| 35% | 100% / 100% | 100% / 100% | 100% / 100% | 97,5% / 97,5% |
-| 50% | 100% / 93% | 97% / 95% | 100% / 92,5% | 95% / 75% |
-| 65% | 97% / 77% | 90% / 50% | 95% / 60% | 62,5% / 20% |
+Certa e aceita, por parte de palavras erradas (1.915 buscas, metade usada na medida):
 
-Cada casa: certa em 1º lugar / certa e aceita (60 buscas por casa sem conversa, 40 com). A certa ficou entre as 5 primeiras nas mesmas proporções, com uma exceção (100% em vez de 97,5%).
+| | 0% | 20% | 35% | 50% | 65% | Desconhecida aceita por engano |
+|---|---|---|---|---|---|---|
+| Letra inteira | 100% | 100% | 100% | 100% | 92% | 0,7% |
+| Letra inteira com conversa | 100% | 100% | 100% | 96% | 92% | 1,1% |
+| Pedaço | 97% | 100% | 100% | 88% | 58% | 0,7% |
+| Pedaço com conversa | 100% | 94% | 96% | 93% | 21% | 0% |
 
-- Música desconhecida aceita por engano: 9 em 480 sem conversa (1,9%), 5 em 320 com conversa (1,6%). Quase todas são músicas que citam ou sampleiam um trecho da outra.
-- Aceitou a errada com a certa na base: 1 em 800.
-- A confiança bate com o acerto: de 0,8 a 0,95 acertou 95 a 98%; acima disso, 99 a 100%; de 0,4 a 0,6, 71 a 73%.
-- Só contra o repertório (40 músicas): aceita a certa em 100%, 100%, 99% e 65% dos casos com 20, 35, 50 e 65% de erro; nenhuma troca e nenhum aceite indevido em 800 buscas.
+- Nenhuma vez aceitou a errada com a certa na base (480 buscas).
+- A confiança bate com o acerto: de 0,6 a 0,8 acertou 89%; de 0,8 a 0,9, 97%; acima disso, mais de 99%.
+- Com 40 letras reais de licença livre, sem erro nenhum: achou as 7 que estão na base e aceitou uma errada entre as outras 33, com 0,7.
+- Só contra o repertório (40 músicas): aceita a certa em 100%, 100%, 97% e 60% dos casos com 20, 35, 50 e 65% de erro; nenhuma troca e nenhum aceite indevido.
 
-Os pesos de `confianca()` foram ajustados com outras músicas (`medir.mjs 240 5 --ajustar`); a tabela é de `medir.mjs 120 22` e `medir.mjs 80 21 --conversa`. Depois dela entrou só um limite: menos de 12% de pares nunca passa de palpite.
+**Refrão repetido não é prova repetida.** Uma frase comum cantada dez vezes ("for the first time") enche uma janela do texto e parecia certeza. Por isso a confiança conta pares de palavras *diferentes* (`provas`) e quanto do texto todo a letra explica (`inteiro`).
 
-O que esses números **não** dizem: os erros são sorteados, não vêm de uma transcrição de verdade, e as músicas foram sorteadas da própria base. Música que não está no LRCLIB não é achada. Letra quase igual em músicas diferentes engana.
-
+O que esses números **não** dizem: os erros são sorteados, não vêm de uma transcrição de verdade. Música que não está no LRCLIB não é achada. Letra quase igual em músicas diferentes engana.
 
 ## Testes
 

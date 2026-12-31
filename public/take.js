@@ -1,5 +1,5 @@
 // Assistir a um take ou ao ensaio inteiro, com observações presas ao momento do vídeo.
-import { h, api, act, toast, busyKey, clock, br, ext, INST, instSelect, ago, viewing, confirmBox } from './ui.js';
+import { h, api, act, toast, busyKey, clock, br, rehName, ext, INST, instSelect, ago, viewing, confirmBox } from './ui.js';
 
 export async function take(main, id, query, me) {
   const s = await api('GET', `/segments/${id}`), song = s.song_id && `#/musica/${s.song_id}`;
@@ -17,7 +17,7 @@ export async function take(main, id, query, me) {
 }
 export async function wholeRehearsal(main, id, query, me) {
   const r = await api('GET', `/rehearsals/${id}`);
-  main.append(h('div', { class: 'head' }, h('div', {}, h('p', { class: 'small' }, h('a', { href: `#/ensaio/${id}` }, 'Voltar ao ensaio')), h('h1', {}, r.title), h('p', { class: 'dim' }, [br(r.date), r.location, 'ensaio completo'].filter(Boolean).join(' · ')))));
+  main.append(h('div', { class: 'head' }, h('div', {}, h('p', { class: 'small' }, h('a', { href: `#/ensaio/${id}` }, 'Voltar ao ensaio')), h('h1', {}, rehName(r)), h('p', { class: 'dim' }, [r.title !== 'Ensaio' && br(r.date), r.location, 'ensaio completo'].filter(Boolean).join(' · ')))));
   if (!r.playable) return void main.append(h('div', { class: 'empty' }, h('p', {}, 'O vídeo ainda não está pronto para assistir.')));
   const w = await watcher({ rehearsal: r.id, play: { url: `/api/rehearsals/${id}/video`, offset: 0, from: 0, to: r.duration }, start: Number(query.get('t')), admin: r.admin, me, whole: true });
   main.append(w.el);

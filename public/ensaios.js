@@ -1,4 +1,4 @@
-import { h, api, act, sendFile, values, field, input, toast, dialog, confirmBox, busyKey, br, today, localDay, clock, parseClock, ext, empty, plain, shareText, INST } from './ui.js';
+import { h, api, act, sendFile, values, field, input, toast, dialog, confirmBox, busyKey, br, rehName, clock, parseClock, ext, empty, plain, shareText, INST } from './ui.js';
 import { driveBrowser, driveGate } from './drive.js';
 import { newVideos } from './inicio.js';
 
@@ -15,7 +15,7 @@ export async function rehearsals(main, _, __, me) {
     if (!alive) return;
     if (now !== was) body.replaceChildren(list.length ? h('ul', { class: 'list' }, list.map((r) => h('li', {}, h('a', { class: 'reh', href: `#/ensaio/${r.id}` },
       h('div', { class: 'pic' }, r.thumb_seg ? h('img', { src: `/api/segments/${r.thumb_seg}/thumb?v=${r.thumb_v}`, alt: '', loading: 'lazy' }) : br(r.date).slice(0, 5)),
-      h('div', { style: { minWidth: 0 } }, h('h2', {}, r.title), h('p', { class: 'dim num' }, [br(r.date), r.location, r.duration && clock(r.duration), r.comments && `${r.comments} observaç${r.comments > 1 ? 'ões' : 'ão'}`].filter(Boolean).join(' · ')),
+      h('div', { style: { minWidth: 0 } }, h('h2', {}, rehName(r)), h('p', { class: 'dim num' }, [r.title !== 'Ensaio' && br(r.date), r.location, r.duration && clock(r.duration), r.comments && `${r.comments} observaç${r.comments > 1 ? 'ões' : 'ão'}`].filter(Boolean).join(' · ')),
         r.songs && h('div', { class: 'tapes' }, r.songs.split('|').map((s) => h('span', { class: 'tape' }, s)))),
       STATE[r.status] ? h('span', { class: `tag ${r.status === 'erro' ? 'bad' : 'warn'}` }, STATE[r.status]) : h('span', { class: `tag ${r.total && r.done === r.total ? 'ok' : ''}` }, r.total ? `${r.done} de ${r.total} cortadas` : 'Nenhuma música')))))
       : empty('Nenhum ensaio ainda', `${me.band.auto ? 'Coloque o vídeo de um ensaio na pasta da banda no Google Drive. Ele entra aqui sozinho.' : 'Adicione o vídeo de um ensaio.'} O Band Manager ouve o áudio, sugere onde cada música começa e termina e reconhece o nome dela.`, me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio')));
@@ -30,38 +30,34 @@ export async function rehearsals(main, _, __, me) {
   return () => { alive = false; clearTimeout(timer); };
 }
 
-export function newRehearsal(me, ready) {
+export function newRehearsal(me) {
   let stop = null, sending = () => false;
   const d0 = dialog('Adicionar ensaio', (close) => {
     stop = () => abort?.();
     sending = () => Boolean(abort);
-    let mode = 'drive', picked = ready || null, file = null, abort = null;
+    let mode = 'drive', picked = null, file = null, abort = null;
     const d = me.band.drive, root = { id: '', name: d.path.split(' / ').pop() || 'Pasta da banda' };
-    const date = input('date', { type: 'date', required: true, value: ready ? localDay(ready.created) : today(), max: '2100-01-01' });
     const pick = h('div', { class: 'stack' }), bar = h('i', {}), prog = h('div', { class: 'bar', hidden: true }, bar);
     const tabs = h('div', { class: 'tabs' });
     const draw = () => {
-      tabs.hidden = Boolean(ready);
       tabs.replaceChildren(...[['drive', 'Google Drive'], ['arquivo', 'Arquivo deste aparelho']].map(([m, t]) => h('button', { type: 'button', class: 'sm', 'aria-pressed': String(m === mode), onclick: () => { mode = m; draw(); } }, t)));
-      if (mode === 'arquivo') pick.replaceChildren(h('input', { type: 'file', accept: 'video/*,.mkv,.mts,.m2ts,.avi', 'aria-label': 'Arquivo de vídeo', onchange: (e) => { file = e.target.files[0]; if (file?.lastModified) date.value = localDay(file.lastModified); } }));
-      else if (ready) pick.replaceChildren(h('p', {}, h('b', {}, ready.name)));
-      else pick.replaceChildren(driveBrowser({ root, free: me.band.role === 'admin' }, (f) => { picked = f; if (f?.created) date.value = localDay(f.created); }));
+      if (mode === 'arquivo') pick.replaceChildren(h('input', { type: 'file', accept: 'video/*,.mkv,.mts,.m2ts,.avi', 'aria-label': 'Arquivo de vídeo', onchange: (e) => { file = e.target.files[0]; } }));
+      else pick.replaceChildren(driveBrowser({ root, free: me.band.role === 'admin' }, (f) => { picked = f; }));
     };
     draw();
-    return h('form', { class: 'stack', onsubmit: act(async (e) => {
-      const v = values(e.target);
+    return h('form', { class: 'stack', onsubmit: act(async () => {
       let r;
       if (mode === 'drive') {
         if (!picked) throw new Error('Escolha um vídeo do Drive.');
-        r = await api('POST', '/rehearsals/drive', { ...v, drive_id: picked.id });
+        r = await api('POST', '/rehearsals/drive', { drive_id: picked.id });
       } else {
         if (!file) throw new Error('Escolha um arquivo de vídeo.');
         prog.hidden = false;
-        try { r = await sendFile(`/rehearsals/upload?${new URLSearchParams({ ...v, name: file.name })}`, file, Object.assign((p) => { bar.style.width = `${p * 100}%`; }, { cancel: (f) => { abort = f; } })); } finally { prog.hidden = true; abort = null; }
+        try { r = await sendFile(`/rehearsals/upload?${new URLSearchParams({ name: file.name, modified: file.lastModified || '' })}`, file, Object.assign((p) => { bar.style.width = `${p * 100}%`; }, { cancel: (f) => { abort = f; } })); } finally { prog.hidden = true; abort = null; }
       }
       close();
       location.hash = `#/ensaio/${r.id}`;
-    }) }, tabs, pick, h('div', { class: 'grid2' }, field('Data do ensaio', date), field('Local', input('location', { placeholder: 'estúdio, garagem…' }))), field('Nome do ensaio', input('title', { placeholder: 'Ensaio' })), prog, h('div', {}, h('button', { class: 'primary' }, 'Adicionar e procurar músicas')));
+    }) }, tabs, pick, h('p', { class: 'dim small' }, 'A data e o nome vêm do próprio vídeo. Dá para corrigir depois, no ensaio.'), prog, h('div', {}, h('button', { class: 'primary' }, 'Adicionar e procurar músicas')));
   });
   const warn = (e) => { if (sending()) e.preventDefault(); };
   addEventListener('beforeunload', warn);
@@ -209,7 +205,7 @@ export async function rehearsal(main, id, _, me) {
   /* cabeçalho, lista e ficha */
   function drawHead() {
     const wait = r.segments.filter((s) => ['sugerido', 'editado', 'alterado', 'erro'].includes(s.status)), named = wait.filter((s) => name(s));
-    head.replaceChildren(...[h('div', {}, h('h1', {}, r.title), h('p', { class: 'dim num' }, [br(r.date), r.auto === 2 && 'data do arquivo, confira', r.location, r.duration && clock(r.duration)].filter(Boolean).join(' · ')), r.auto > 0 && h('p', { class: 'dim small' }, `Entrou sozinho pelo Drive: ${r.original_name}`)),
+    head.replaceChildren(...[h('div', {}, h('h1', {}, rehName(r)), h('p', { class: 'dim num' }, [r.title !== 'Ensaio' && br(r.date), r.auto > 1 && 'data do arquivo, confira', r.location, r.duration && clock(r.duration)].filter(Boolean).join(' · ')), (r.auto === 1 || r.auto === 2) && h('p', { class: 'dim small' }, `Entrou sozinho pelo Drive: ${r.original_name}`)),
       r.folder && ext(r.folder, 'Pasta no Drive', { class: 'btn' }), h('button', { onclick: editRehearsal }, 'Dados do ensaio'), ready() && h('a', { class: 'btn', href: `#/ensaio/${id}/assistir` }, 'Assistir e comentar'), r.segments.some(name) && h('button', { onclick: act(summary) }, 'Resumo'),
       ...(ready() && wait.length ? [h('button', { class: 'primary', onclick: act(async () => {
         if (!named.length) throw new Error('Dê nome às músicas antes de cortar.');
@@ -223,7 +219,7 @@ export async function rehearsal(main, id, _, me) {
     notes = await api('GET', `/rehearsals/${id}/comments`);
     const open = notes.filter((c) => !c.done && !c.parent), named = r.segments.filter(name), plural = named.length > 1 ? 'músicas' : 'música';
     const line = (c, t0) => `   ${clock(c.at - t0)}${c.instrument ? ` [${INST[c.instrument]}]` : ''} ${c.text.replace(/\s+/g, ' ')} (${c.author})`;
-    const out = [`*${r.title}*`, [br(r.date), r.location, `${named.length} ${plural}`].filter(Boolean).join(' · ')];
+    const out = [`*${rehName(r)}*`, [r.title !== 'Ensaio' && br(r.date), r.location, `${named.length} ${plural}`].filter(Boolean).join(' · ')];
     named.forEach((s, i) => {
       const link = me.url ? `${me.url}/#/take/${s.id}` : s.drive_link;
       out.push('', `${i + 1}. *${name(s)}*${s.take > 1 ? `, take ${s.take}` : ''} (${clock(s.end - s.start)})${s.best ? ', melhor take' : ''}`, ...(link ? [`   ${link}`] : []), ...open.filter((c) => c.seg_id === s.id).map((c) => line(c, s.start)));
@@ -297,7 +293,7 @@ export async function rehearsal(main, id, _, me) {
         h('button', { class: 'sm quiet danger', onclick: act(async () => { if (s.status !== 'sugerido' && !(await confirmBox('Remover trecho', 'O trecho e o corte saem do Band Manager. Um vídeo já enviado continua no Drive.', 'Remover'))) return; await api('DELETE', `/segments/${s.id}`); sel = null; await refresh(); }) }, 'Não é música')));
   }
   function editRehearsal() {
-    dialog('Dados do ensaio', (close) => h('form', { class: 'stack', onsubmit: act(async (e) => { await api('PATCH', `/rehearsals/${id}`, values(e.target)); close(); await refresh(); }) }, field('Nome', input('title', { value: r.title })), h('div', { class: 'grid2' }, field('Data', input('date', { type: 'date', value: r.date, required: true })), field('Local', input('location', { value: r.location }))), field('Quem tocou o quê', input('lineup', { value: r.lineup }), 'Vale para todas as músicas deste ensaio.'), field('Anotações do ensaio', h('textarea', { name: 'notes', value: r.notes })), h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Salvar'),
+    dialog('Dados do ensaio', (close) => h('form', { class: 'stack', onsubmit: act(async (e) => { await api('PATCH', `/rehearsals/${id}`, values(e.target)); close(); await refresh(); }) }, field('Nome', input('title', { value: r.title === 'Ensaio' ? '' : r.title, placeholder: 'opcional' })), h('div', { class: 'grid2' }, field('Data', input('date', { type: 'date', value: r.date, required: true })), field('Local', input('location', { value: r.location, placeholder: 'opcional' }))), field('Quem tocou o quê', input('lineup', { value: r.lineup }), 'Vale para todas as músicas deste ensaio.'), field('Anotações do ensaio', h('textarea', { name: 'notes', value: r.notes })), h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Salvar'),
       r.admin && h('button', { type: 'button', class: 'quiet danger', onclick: act(async () => { if (await confirmBox('Remover ensaio', r.drive_id ? 'Apaga o ensaio, os cortes e as observações do Band Manager. Nada é apagado do Google Drive.' : 'Este vídeo ainda não foi para o Drive. O original, os cortes e as observações serão apagados de vez.', 'Remover')) { await api('DELETE', `/rehearsals/${id}${r.drive_id ? '' : '?mesmo'}`); close(); location.hash = '#/ensaios'; } }) }, 'Remover ensaio'))));
   }
 

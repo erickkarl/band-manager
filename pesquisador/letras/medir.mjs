@@ -1,8 +1,8 @@
 // Mede a busca na base de verdade: corta pedaços de letras, estraga como a transcrição estraga e procura.
-//   node medir.mjs [quantas músicas, padrão 400] [semente] [--ajustar]      (BM_LETRAS aponta a base)
+//   node medir.mjs [quantas músicas, padrão 400] [semente]      (BM_LETRAS aponta a base)
 // Metade das buscas é feita fingindo que a música não está na base: ali o certo é não responder.
 // --repertorio mede só a comparação com uma lista de 40 músicas (confiancaRepertorio), sem procurar na base inteira.
-// --ajustar recalcula os pesos de `confianca` com metade das músicas; os números impressos são sempre da outra metade.
+// Os pesos de `confianca` são recalculados com colher.mjs e ajustar.mjs.
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { buscar, letraDe, resumo, trios, cobre, confianca } from '../letras.mjs'
@@ -40,24 +40,17 @@ if (process.argv.includes('--repertorio')) {
   for (const e of [0.2, 0.35, 0.5, 0.65]) { const a = pontos.filter(p => p[0] === e && p[1]), b = pontos.filter(p => p[0] === e && !p[1]), q = (v, f) => (100 * v.filter(f).length / v.length).toFixed(1) + '%'; console.log(`${e}   ${q(a, p => p[3] && p[2] >= 0.6)}   ${q(a, p => !p[3] && p[2] >= 0.6)}   ${q(b, p => p[2] >= 0.6)}`) }
   process.exit()
 }
-lista.forEach((m, i) => {
+lista.forEach(m => {
   const t = trios(m.plain)
   for (const erro of [0.2, 0.35, 0.5, 0.65]) for (const falta of [false, true]) {
     const n = 40 + Math.floor(r() * 81), ini = Math.floor(r() * Math.max(1, m.p.length - n)), texto = fala() + estragar(m.p.slice(ini, ini + n), m.l, erro).join(' ') + ' ' + fala(), t0 = performance.now()
     const a = buscar(texto, { quantas: 5, bruto: true, ...(falta ? { sem: { trios: t, titulo: m.titulo }, candidatos: 120 } : {}) }); if (!falta) tempos.push(performance.now() - t0)
     const certa = x => x.docs.includes(m.doc) || cobre(t, trios(letraDe({ letra: d.prepare('SELECT letra FROM faixas WHERE doc = ? LIMIT 1').get(x.docs[0]).letra }).plain)), pos = falta ? -1 : a.findIndex(certa)
-    casos.push({ m, l: m.l, erro, falta, pos, a: a[0], ajuste: i % 2 === 0, n })
+    casos.push({ m, l: m.l, erro, falta, pos, a: a[0], n })
   }
 })
-const X = c => [1, c.a.pares, c.a.ordem, c.a.peso, c.a.folga, Math.log(Math.min(c.a.n, 150) / 20)]
-let conf = c => c.a ? confianca(c.a) : 0
-if (process.argv.includes('--ajustar')) { // regressão logística: a primeira resposta é a música certa?
-  const v = casos.filter(c => c.ajuste && c.a).map(c => ({ x: X(c), y: c.pos === 0 ? 1 : 0 })), w = [0, 0, 0, 0, 0, 0]
-  for (let k = 0; k < 6000; k++) { const g = w.map(() => 0); for (const { x, y } of v) { const e = 1 / (1 + Math.exp(-x.reduce((s, a, i) => s + a * w[i], 0))) - y; for (let i = 0; i < 6; i++) g[i] += e * x[i] } for (let i = 0; i < 6; i++) w[i] -= 2 * (g[i] / v.length + (i ? 0.0005 * w[i] : 0)) }
-  console.log('pesos (constante, pares, ordem, peso, folga, ln(n/20)):', w.map(x => x.toFixed(2)).join(' '))
-  conf = c => c.a ? 1 / (1 + Math.exp(-X(c).reduce((s, a, i) => s + a * w[i], 0))) : 0
-}
-const teste = casos.filter(c => !c.ajuste || !process.argv.includes('--ajustar')), pct = (a, b) => b ? (100 * a / b).toFixed(1).padStart(5) + '%' : '-'
+const conf = c => c.a ? confianca(c.a) : 0
+const teste = casos, pct = (a, b) => b ? (100 * a / b).toFixed(1).padStart(5) + '%' : '-'
 console.log(`base: ${JSON.stringify(resumo())}\n${lista.length} músicas; ${teste.length} buscas medidas`)
 console.log('idioma erro  certa em 1º  entre 5  | aceita e certa  aceita e errada | desconhecida aceita (>=0.6)')
 for (const l of ['pt', 'en']) for (const e of [0.2, 0.35, 0.5, 0.65]) {

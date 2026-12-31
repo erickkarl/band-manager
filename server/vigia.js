@@ -12,7 +12,7 @@ const FRESH = Math.min(5 * 60_000, EVERY * 5 || Infinity);
 export const watching = (band) => EVERY > 0 && Boolean(band.auto_add);
 
 const lineup = (band) => all("SELECT u.name, m.instruments FROM members m JOIN users u ON u.id = m.user_id WHERE m.band_id = ? AND m.instruments != '' ORDER BY u.id", band).map((u) => `${u.name} (${u.instruments.split(',').map((i) => INSTRUMENTS[i].toLowerCase()).join(' e ')})`).join(', ');
-/** `auto`: 0, alguém adicionou; 1, entrou sozinho; 2, entrou sozinho e a data é só a do arquivo. */
+/** `auto`: 0, alguém adicionou; 1, entrou sozinho. 2 e 3 são o mesmo, na ordem inversa (2 sozinho, 3 alguém), com a data só do arquivo. */
 export function addRehearsal(band, b, { drive_id = '', original_name = '', auto = 0 } = {}) {
   if (drive_id) run('INSERT OR IGNORE INTO seen_videos (band_id, drive_id) VALUES (?, ?)', band.id, drive_id);
   return Number(run('INSERT INTO rehearsals (band_id, title, date, location, lineup, drive_id, original_name, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -43,7 +43,7 @@ export async function look() {
   looking = true;
   try {
     // A banda que está há mais tempo sem ganhar um ensaio vem primeiro.
-    for (const { id } of all('SELECT id FROM bands b WHERE auto_add = 1 ORDER BY (SELECT MAX(id) FROM rehearsals r WHERE r.band_id = b.id AND r.auto > 0) NULLS FIRST')) {
+    for (const { id } of all('SELECT id FROM bands b WHERE auto_add = 1 ORDER BY (SELECT MAX(id) FROM rehearsals r WHERE r.band_id = b.id AND r.auto IN (1, 2)) NULLS FIRST')) {
       if (working()) return;
       if (resting.get(id) > Date.now() || !driveOf(id).ready) continue;
       try {

@@ -10,7 +10,7 @@ import { songFolder, rehearsalFolder, syncSong } from './pastas.js';
 import * as pesquisa from './pesquisa.js';
 import { toGp } from './tablatura.js';
 import { fits } from './espaco.js';
-import { KINDS, INSTRUMENTS, brDate, clock, cleanName, localDay } from './nomes.js';
+import { KINDS, INSTRUMENTS, brDate, clock, cleanName, localDay, readFileName } from './nomes.js';
 
 const DRAFT = 'Rascunho automático';
 
@@ -156,7 +156,10 @@ const handlers = {
     const p = await media.probe(src);
     run('UPDATE rehearsals SET duration = ? WHERE id = ?', p.duration, id);
     const shot = localDay(p.recordedAt); // o vídeo costuma saber o dia em que foi gravado
-    if (shot) run('UPDATE rehearsals SET date = ?, auto = 1 WHERE id = ? AND auto = 2', shot, id);
+    if (shot) run('UPDATE rehearsals SET date = ?, auto = CASE auto WHEN 2 THEN 1 ELSE 0 END WHERE id = ? AND auto IN (2, 3)', shot, id);
+    // Nome e lugar são opcionais: valem os do arquivo, se houver, e nunca por cima do que alguém escreveu.
+    if (p.title) run("UPDATE rehearsals SET title = ? WHERE id = ? AND title = 'Ensaio'", readFileName(p.title).title, id);
+    if (p.place) run("UPDATE rehearsals SET location = ? WHERE id = ? AND location = ''", p.place.slice(0, 120), id);
     step('Procurando onde cada música começa e termina');
     fs.writeFileSync(envelopeFile(id), JSON.stringify(await media.readEnvelope(src, p.duration, progress)));
     fs.rmSync(profileFile(id), { force: true });

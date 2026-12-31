@@ -12,7 +12,7 @@ import { cancel, canHear, findSong } from './pesquisa.js';
 import { VIDEO_EXT } from './media.js';
 import { release, OF_REHEARSAL } from './espaco.js';
 import { addRehearsal, newVideos, goesAlone } from './vigia.js';
-import { INSTRUMENTS, clock, cleanName } from './nomes.js';
+import { INSTRUMENTS, clock, cleanName, readFileName } from './nomes.js';
 
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
 const exists = (f) => Boolean(f && fs.existsSync(abs(f)));
@@ -28,6 +28,12 @@ on('GET', '/api/rehearsals', 'member', ({ band }) => all(`
   FROM rehearsals r LEFT JOIN segments s ON s.rehearsal_id = r.id WHERE r.band_id = ? GROUP BY r.id ORDER BY r.date DESC, r.id DESC`, band.id));
 
 on('GET', '/api/rehearsals/new', 'member', async ({ band, q }) => (await newVideos(band.id, q.has('agora'))).map((f) => ({ ...driveFile(f, band.id), alone: goesAlone(f, band) })));
+/** Quem adiciona só escolhe o vídeo: data e nome vêm do arquivo, a menos que tenham sido ditos. */
+function about(b, name, created) {
+  if (b.date) need(isDate(b.date), 'Data inválida.');
+  const f = readFileName(name, created);
+  return [{ title: text(b.title) || f.title, date: b.date || f.date, location: b.location }, b.date || f.sure ? 0 : 3];
+}
 on('POST', '/api/rehearsals/drive', 'member', async ({ band, member, body }) => {
   needDrive(band);
   need(/^[\w-]{1,120}$/.test(body.drive_id || ''), 'Escolha um vídeo.');
@@ -37,8 +43,7 @@ on('POST', '/api/rehearsals/drive', 'member', async ({ band, member, body }) => 
   need(f.mimeType?.startsWith('video/'), 'Escolha um arquivo de vídeo.');
   const old = get('SELECT id FROM rehearsals WHERE band_id = ? AND drive_id = ?', band.id, f.id);
   need(!old, 'Este vídeo já foi adicionado.', 409);
-  need(isDate(body.date), 'Escolha a data do ensaio.');
-  const id = addRehearsal(band, body, { drive_id: f.id, original_name: f.name });
+  const [info, auto] = about(body, f.name, f.createdTime), id = addRehearsal(band, info, { drive_id: f.id, original_name: f.name, auto });
   enqueue('preparar', id);
   return { id };
 });
@@ -46,10 +51,10 @@ on('POST', '/api/rehearsals/upload', 'member', async ({ req, q, band }) => {
   needDrive(band);
   const s = Object.fromEntries(q), ext = path.extname(s.name || '').toLowerCase();
   need(VIDEO_EXT.includes(ext), 'Envie um arquivo de vídeo.');
-  need(isDate(s.date), 'Escolha a data do ensaio.');
+  const when = Number(s.modified), [info, auto] = about(s, s.name, when > 0 && when < 8e15 ? new Date(when).toISOString() : '');
   const tmp = path.join(DATA, `envio-${crypto.randomUUID()}${ext}`);
   await receiveFile(req, tmp, 60e9);
-  const id = addRehearsal(band, s, { original_name: s.name }), dest = path.join(rehearsalDir(id), 'original' + ext);
+  const id = addRehearsal(band, info, { original_name: s.name, auto }), dest = path.join(rehearsalDir(id), 'original' + ext);
   fs.renameSync(tmp, dest);
   run('UPDATE rehearsals SET source = ? WHERE id = ?', rel(dest), id);
   enqueue('preparar', id);
@@ -73,7 +78,7 @@ on('PATCH', '/api/rehearsals/:id', 'user', (ctx) => {
   const { body } = ctx, r = row(ctx, 'rehearsals', ctx.p.id), d = {};
   for (const [k, n] of [['title', 120], ['location', 120], ['lineup', 400], ['notes', 4000]]) if (body[k] !== undefined) d[k] = text(body[k], n);
   if (d.title === '') d.title = 'Ensaio';
-  if (body.date !== undefined) { need(isDate(body.date), 'Data inválida.'); d.date = body.date; if (r.auto === 2) d.auto = 1; }
+  if (body.date !== undefined) { need(isDate(body.date), 'Data inválida.'); d.date = body.date; if (r.auto > 1) d.auto = r.auto === 2 ? 1 : 0; }
   patch('rehearsals', r.id, d, ['title', 'location', 'lineup', 'notes', 'date', 'auto']);
   if (['location', 'lineup'].some((k) => d[k] !== undefined && d[k] !== r[k])) redescribe('rehearsal_id = ?', r.id);
   if (d.date !== undefined && d.date !== r.date) run("UPDATE segments SET status = 'alterado' WHERE rehearsal_id = ? AND status IN ('pronto', 'cortando')", r.id);
