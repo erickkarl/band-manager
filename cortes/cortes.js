@@ -112,14 +112,19 @@ export function decidir(perfil, { sensitivity = .5, minSong = 60, maxGap = 8 } =
     const u = l.at(-1), g = u && t.start - u.end;
     if (u && g < maxGap) { u.pausa = Math.max(u.pausa, g); u.end = Math.max(u.end, t.end); } else l.push({ ...t });
     return l;
-  }, []).filter(t => t.end - t.start >= minSong);
+  }, []).filter(t => {
+    // Um arquivo por música: a gravação pode começar atrasada ou parar antes do fim. Encostada na borda do vídeo, meia música já serve.
+    const d = t.end - t.start; if (d >= minSong) return true;
+    t.borda = t.start === 0 ? 'A gravação começou com a música andando.' : t.end === total ? 'A gravação parou antes do fim da música.' : '';
+    return t.borda && d >= minSong / 2;
+  });
 
   let ultimo = 0;
   return trechos.map((t, i) => {
     const a = Math.floor(t.start / hop), b = Math.min(n, Math.ceil(t.end / hop)); let s = 0, emenda = false;
     for (let j = a; j < b; j++) { s += p(perfil.musica, j); if (j * hop > t.start + 40 && j * hop < t.end - 40 && p(perfil.inicio, j) > .5) emenda = true; }
     const start = Math.max(ultimo, t.start - A.antes, 0), end = Math.min(total, t.end + A.depois, trechos[i + 1] ? (t.end + trechos[i + 1].start) / 2 : total); ultimo = end;
-    const check = s / Math.max(1, b - a) < .7 ? 'Confira se é mesmo uma música.' : emenda && t.pausa < 1 ? 'Parece recomeçar no meio: confira se é uma música só.' : t.pausa >= 1 ? 'A banda parou no meio e voltou: confira se é uma música só.'
+    const check = t.borda ? t.borda : s / Math.max(1, b - a) < .7 ? 'Confira se é mesmo uma música.' : emenda && t.pausa < 1 ? 'Parece recomeçar no meio: confira se é uma música só.' : t.pausa >= 1 ? 'A banda parou no meio e voltou: confira se é uma música só.'
       : end - start > 600 ? 'Trecho longo: pode ter mais de uma música.' : '';
     return { start: r2(start), end: r2(end), check };
   }).filter(t => t.end > t.start);

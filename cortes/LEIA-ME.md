@@ -44,6 +44,8 @@ Mesmas gravações para os dois métodos, ajustes padrão. "Achada" quer dizer q
 
 - **Sintético**: 30 ensaios do gerador, com músicas, vozes e instrumentos que não entraram no treino.
 - **Real remontado**: 12 ensaios e apresentações de bandas de verdade, uma faixa por música, com conversa de podcast entre elas (`bancada/reais.py`). O gabarito é a borda da faixa, que pode incluir conversa ou afinação, então o erro nas bordas está superestimado. Foi este conjunto que mostrou que voz de podcast virava música; o treino ganhou outros podcasts por causa disso, e por isso ele não é um teste totalmente cego.
+- Música cortada pela borda do vídeo entra a partir da metade de `minSong`, com aviso. Cortando os 85 ensaios com gabarito em 1.616 pontos: 191 de 194 pedaços de 30 a 60 s achados, 8 falsos.
+- Tentado e descartado: puxar o começo para o ataque da banda quando antes só há dedilhado baixo. Piorou mais começos do que melhorou.
 - O erro no começo passa de 1 s em cerca de um quarto das músicas sintéticas, sobretudo quando alguém brinca no instrumento até a música entrar.
 - A sensibilidade muda pouco: de 0 a 1, no real, partidas vão de 4 a 2 e coladas de 4 a 6. O modelo quase nunca fica em dúvida.
 - Não foi medido em ensaio de celular com gabarito marcado por uma pessoa.

@@ -36,6 +36,11 @@ test('minSong e sensibilidade fazem diferença', () => {
   const f = fazer(300, [[60, 200]], { nivel: 42 }); assert.equal(decidir(f, { sensitivity: 0 }).length, 0); assert.equal(decidir(f, { sensitivity: 1 }).length, 1);
 });
 test('gravação que começa e termina no meio da música', () => perto(decidir(fazer(200, [[0, 200]])), [[0, 200]]));
+test('música cortada pela borda do vídeo entra com aviso, mesmo curta; no meio da gravação, não', () => {
+  const [f] = decidir(fazer(83, [[36, 83]])); perto([f], [[36, 83]]); assert.match(f.check, /parou antes/);
+  const [c] = decidir(fazer(90, [[0, 40]])); perto([c], [[0, 40]]); assert.match(c.check, /música andando/);
+  assert.deepEqual(decidir(fazer(120, [[30, 77]])), []); assert.deepEqual(decidir(fazer(90, [[70, 90]])), [], 'pedaço pequeno demais');
+});
 test('emendada e muito longa levam aviso', () => {
   assert.match(decidir(fazer(500, [[20, 220], [220.2, 440]]))[0].check, /recomeçar/); assert.match(decidir(fazer(900, [[20, 800]]))[0].check, /longo/);
 });
