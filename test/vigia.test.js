@@ -113,7 +113,10 @@ test('um arquivo por música no mesmo dia: uma pasta só, takes em sequência e 
   const two = (await until(() => ready(6), 'os dois do dia')).filter((r) => r.date === '2026-12-10');
   assert.deepEqual(two.map((r) => r.hour), ['22h15', '21h52']);
   const { id: song } = await api('POST', '/songs', { title: 'Mesma Música' }), segs = [];
-  for (const r of [two[1], two[0]]) { const [g] = (await api('GET', `/rehearsals/${r.id}`)).segments; await api('PATCH', `/segments/${g.id}`, { song_id: song }); await api('POST', `/rehearsals/${r.id}/cut`, { ids: [g.id] }); segs.push(g.id); }
+  for (const r of [two[1], two[0]]) { const [g] = (await api('GET', `/rehearsals/${r.id}`)).segments; await api('PATCH', `/segments/${g.id}`, { song_id: song }); segs.push(g.id); }
+  assert.deepEqual((await api('GET', '/rehearsals')).filter((r) => r.date === '2026-12-10').map((r) => r.waiting), [1, 1]);
+  await assert.rejects(api('POST', '/rehearsals/cut', { date: '2026-12-09' }), /Nenhuma música/); await assert.rejects(api('POST', '/rehearsals/cut', { date: 'ontem' }), /Data inválida/);
+  assert.deepEqual(await api('POST', '/rehearsals/cut', { date: '2026-12-10' }), { count: 2 }, 'corta o dia de uma vez, só o que tem nome');
   const at = async (id) => (await api('GET', `/segments/${id}`)); await until(async () => (await Promise.all(segs.map(at))).every((s) => s.status === 'pronto'), 'cortes do dia');
   assert.deepEqual((await Promise.all(segs.map(at))).map((s) => s.take), [1, 2]);
   const days = () => google.tree('banda1').Ensaios, n = 'Mesma Música - 2026-12-10';

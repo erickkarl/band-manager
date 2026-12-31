@@ -10,15 +10,24 @@ export async function rehearsals(main, _, __, me) {
   const body = h('div', {}), fresh = h('div', { class: 'spaced' });
   main.append(h('div', { class: 'head' }, h('h1', {}, 'Ensaios'), me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio')), driveGate(me) || '', fresh, body);
   const look = () => me.band.drive.ready && api('GET', '/rehearsals/new').then((v) => { if (alive) fresh.replaceChildren(v.length ? newVideos(v, me) : ''); }).catch(() => {});
+  const line = (r, inDay) => h('li', {}, h('a', { class: 'reh', href: `#/ensaio/${r.id}` },
+    h('div', { class: 'pic' }, r.thumb_seg ? h('img', { src: `/api/segments/${r.thumb_seg}/thumb?v=${r.thumb_v}`, alt: '', loading: 'lazy' }) : inDay && r.hour ? r.hour : br(r.date).slice(0, 5)),
+    h('div', { style: { minWidth: 0 } }, h('h2', {}, inDay && r.title === 'Ensaio' ? (r.hour ? `Vídeo das ${r.hour}` : 'Vídeo') : rehName(r)), h('p', { class: 'dim num' }, [!inDay && r.title !== 'Ensaio' && br(r.date), r.location, r.duration && clock(r.duration), r.comments && `${r.comments} observaç${r.comments > 1 ? 'ões' : 'ão'}`].filter(Boolean).join(' · ')),
+      r.songs && h('div', { class: 'tapes' }, r.songs.split('|').map((s) => h('span', { class: 'tape' }, s)))),
+    STATE[r.status] ? h('span', { class: `tag ${r.status === 'erro' ? 'bad' : 'warn'}` }, STATE[r.status]) : h('span', { class: `tag ${r.total && r.done === r.total ? 'ok' : ''}` }, r.total ? `${r.done} de ${r.total} cortadas` : 'Nenhuma música')));
+  const day = (g) => {
+    const n = g.reduce((t, r) => t + r.waiting, 0), left = g.reduce((t, r) => t + r.total - r.done, 0) - n;
+    return h('section', { class: 'spaced' }, h('div', { class: 'head day' }, h('div', {}, h('h2', {}, `Ensaio de ${br(g[0].date)}`), h('p', { class: 'dim num' }, `${g.length} vídeos · ${clock(g.reduce((t, r) => t + r.duration, 0))}`)),
+      n > 0 && me.band.drive.ready && h('button', { onclick: act(async () => { const { count } = await api('POST', '/rehearsals/cut', { date: g[0].date }); toast(`${count} na fila.${left > 0 ? ` ${left} sem nome ou já na fila ficaram de fora.` : ''}`); await draw(); }) }, n === 1 ? 'Cortar 1 música' : `Cortar as ${n} músicas do dia`)), h('ul', { class: 'list' }, g.map((r) => line(r, true))));
+  };
   const draw = async () => {
     const list = await api('GET', '/rehearsals'), now = JSON.stringify(list);
     if (!alive) return;
-    if (now !== was) body.replaceChildren(list.length ? h('ul', { class: 'list' }, list.map((r) => h('li', {}, h('a', { class: 'reh', href: `#/ensaio/${r.id}` },
-      h('div', { class: 'pic' }, r.thumb_seg ? h('img', { src: `/api/segments/${r.thumb_seg}/thumb?v=${r.thumb_v}`, alt: '', loading: 'lazy' }) : br(r.date).slice(0, 5)),
-      h('div', { style: { minWidth: 0 } }, h('h2', {}, rehName(r)), h('p', { class: 'dim num' }, [r.title !== 'Ensaio' && br(r.date), r.location, r.duration && clock(r.duration), r.comments && `${r.comments} observaç${r.comments > 1 ? 'ões' : 'ão'}`].filter(Boolean).join(' · ')),
-        r.songs && h('div', { class: 'tapes' }, r.songs.split('|').map((s) => h('span', { class: 'tape' }, s)))),
-      STATE[r.status] ? h('span', { class: `tag ${r.status === 'erro' ? 'bad' : 'warn'}` }, STATE[r.status]) : h('span', { class: `tag ${r.total && r.done === r.total ? 'ok' : ''}` }, r.total ? `${r.done} de ${r.total} cortadas` : 'Nenhuma música')))))
-      : empty('Nenhum ensaio ainda', `${me.band.auto ? 'Coloque o vídeo de um ensaio na pasta da banda no Google Drive. Ele entra aqui sozinho.' : 'Adicione o vídeo de um ensaio.'} O Band Manager ouve o áudio, sugere onde cada música começa e termina e reconhece o nome dela.`, me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio')));
+    // Vários vídeos do mesmo dia (um arquivo por música) ficam juntos, com um corte só para todos.
+    const days = []; for (const r of list) { if (days.at(-1)?.[0].date === r.date) days.at(-1).push(r); else days.push([r]); }
+    const rows = days.reduce((l, d) => { if (d.length > 1) l.push(d); else if (l.at(-1)?.loose) l.at(-1).push(d[0]); else l.push(Object.assign([...d], { loose: true })); return l; }, []);
+    if (now !== was) body.replaceChildren(...(list.length ? rows.map((g) => (g.loose ? h('ul', { class: 'list spaced' }, g.map((r) => line(r))) : day(g)))
+      : [empty('Nenhum ensaio ainda', `${me.band.auto ? 'Coloque o vídeo de um ensaio na pasta da banda no Google Drive. Ele entra aqui sozinho.' : 'Adicione o vídeo de um ensaio.'} O Band Manager ouve o áudio, sugere onde cada música começa e termina e reconhece o nome dela.`, me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio'))]));
     was = now;
     clearTimeout(timer);
     look();

@@ -22,6 +22,7 @@ export const needDrive = (band) => need(driveOf(band.id).ready, driveOf(band.id)
 
 on('GET', '/api/rehearsals', 'member', ({ band }) => all(`
   SELECT r.id, r.title, r.date, r.original_name, r.location, r.duration, r.status, r.error, COUNT(s.id) AS total, COALESCE(SUM(s.status = 'pronto'), 0) AS done,
+    COALESCE(SUM(r.status = 'pronto' AND s.status IN ('sugerido', 'editado', 'alterado', 'erro') AND (s.title != '' OR s.song_id IS NOT NULL)), 0) AS waiting,
     (SELECT id FROM segments x WHERE x.rehearsal_id = r.id AND x.thumb != '' ORDER BY x.start LIMIT 1) AS thumb_seg,
     (SELECT version FROM segments x WHERE x.rehearsal_id = r.id AND x.thumb != '' ORDER BY x.start LIMIT 1) AS thumb_v,
     (SELECT COUNT(*) FROM comments c WHERE c.rehearsal_id = r.id) AS comments,
@@ -230,11 +231,24 @@ on('POST', '/api/rehearsals/:id/cut', 'user', (ctx) => {
   const segs = ids.map((i) => get('SELECT * FROM segments WHERE id = ? AND rehearsal_id = ?', Number(i), r.id));
   need(segs.every(Boolean), 'Trecho não encontrado.', 404);
   need(segs.every((s) => s.song_id || s.title), 'Dê nome a todas as músicas antes de cortar.');
+  cut(segs);
+  return { ok: true };
+});
+function cut(segs) {
   for (const s of segs) {
     run("UPDATE segments SET status = 'na fila', error = '', check_note = '' WHERE id = ?", s.id);
     enqueue('cortar', s.id);
   }
-  return { ok: true };
+}
+/** Um arquivo por música: corta de uma vez tudo o que já tem nome nos vídeos do dia. */
+on('POST', '/api/rehearsals/cut', 'member', ({ band, body }) => {
+  needDrive(band);
+  need(isDate(body.date || ''), 'Data inválida.');
+  const segs = all(`SELECT s.id FROM segments s JOIN rehearsals r ON r.id = s.rehearsal_id WHERE r.band_id = ? AND r.date = ? AND r.status = 'pronto'
+    AND s.status IN ('sugerido', 'editado', 'alterado', 'erro') AND (s.title != '' OR s.song_id IS NOT NULL) ORDER BY r.id, s.start`, band.id, body.date);
+  need(segs.length, 'Nenhuma música com nome esperando corte neste dia.', 409);
+  cut(segs);
+  return { count: segs.length };
 });
 const clipName = (s, ext) => cleanName(`${s.title || songOf(s.song_id)?.title || 'Corte'} - ${get('SELECT date FROM rehearsals WHERE id = ?', s.rehearsal_id).date}${s.take > 1 ? ` (take ${s.take})` : ''}`) + ext;
 on('GET', '/api/segments/:id/clip', 'user', (ctx) => { const s = row(ctx, 'segments', ctx.p.id); need(s.clip, 'Este corte ainda não foi feito.', 404); return sendFile(ctx.req, ctx.res, abs(s.clip), { name: clipName(s, '.mp4'), forceDownload: ctx.q.has('baixar') }); });

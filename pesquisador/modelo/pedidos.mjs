@@ -105,6 +105,7 @@ export function problemas(texto, f) {
   if (/\b((ordem|passagem|entrada) d[ae]s? (partes|secoes)|(cada|uma|outra) (parte|secao)|(entre|todas) as (partes|secoes))\b/.test(s) && !f.partes.length) p.push('partes não informadas');
   if (/mudancas? (de|do|no) andamento|andamentos? (variad|diferente)|varios andamentos/.test(s)) p.push('andamento de treino dito como se fosse da música');
   if (/\bafina/.test(s) && !/afinacao:/.test(sf) && !/afinad[oa]\b/.test(s)) p.push('afinação não informada');
+  if (/(?<!\p{L})(\p{L}{3,}) \1(?!\p{L})/u.test(s)) p.push('palavra repetida em seguida'); // tropeço do modelo: "come come treinando"
   // partes: só as da lista, e com o tempo certo
   const tem = new Map(f.partes.map(x => [parte(x.parte.replace(/[\d.]+/g, '')), x])), ditas = [...s.matchAll(PARTES)].map(m => parte(m[1]));
   for (const d of ditas) if (![...tem.keys()].some(k => k.includes(d) || d.includes(k))) p.push(`parte "${d}"`);
