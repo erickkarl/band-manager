@@ -151,3 +151,11 @@ test('a observação pode mudar de momento, e as respostas vão junto', async ()
   assert.equal((await ana('PATCH', `/comments/${c.id}`, { at: 9000 })).status, 400);
   assert.equal((await beto('PATCH', `/comments/${c.id}`, { at: 10 })).status, 403);
 });
+test('o mesmo vídeo inteiro e recortado conta uma vez só para dar nota', async () => {
+  const song = add("INSERT INTO songs (band_id, title) VALUES (1, 'Duas vezes')"), whole = seg('2026-11-21', song), cut = seg('2026-11-21', song, 50); db.prepare('UPDATE segments SET end = 200 WHERE id = ?').run(cut);
+  const far = seg('2026-11-22', song), takes = async () => (await ana.ok('GET', `/folders/${song}`)).takes, pend = async () => (await ana.ok('GET', '/ratings/pending')).list.filter((t) => t.song_id === song).map((t) => t.id).sort();
+  assert.deepEqual((await takes()).filter((t) => t.copy).map((t) => t.id), [cut]); assert.deepEqual(await pend(), [whole, far].sort());
+  const f = (await ana.ok('GET', '/folders')).songs.find((s) => s.id === song); assert.deepEqual([f.takes, f.copies, f.unrated], [3, 1, 2]);
+  // tocaram duas vezes no mesmo vídeo: não dá para saber qual é a repetida, então nenhuma some
+  add('INSERT INTO segments (rehearsal_id, song_id, start, end) VALUES ((SELECT rehearsal_id FROM segments WHERE id = ?), ?, 220, 380)', whole, song); assert.equal((await takes()).some((t) => t.copy), false); assert.equal((await pend()).length, 4);
+});

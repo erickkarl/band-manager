@@ -33,7 +33,7 @@ export function folders(data) {
   const sort = h('select', { 'aria-label': 'Ordem das pastas', onchange: () => { order = sort.value; localStorage.setItem('bm-pastas-ordem', order); draw(); } }, Object.entries(ORDERS).map(([k, [t]]) => h('option', { value: k, selected: k === order }, t)));
   const folder = (s) => { const [id, v] = (s.pic || '').split(':'); return h('li', {}, h('a', { class: 'folder', href: `#/ensaios/musica/${s.id}` },
     h('span', { class: 'tape' }, s.title), h('span', { class: 'pic' }, id ? h('img', { src: `/api/segments/${id}/thumb?v=${v}`, alt: '', loading: 'lazy' }) : s.cover ? h('img', { src: `/api/songs/${s.id}/cover`, alt: '', loading: 'lazy' }) : h('span', { 'aria-hidden': 'true' }, s.title[0].toUpperCase()), s.avg !== null && h('span', { class: 'note', title: 'Média da banda' }, grade(s.avg))),
-    h('span', { class: 'about' }, h('span', {}, many(s.takes, 'gravação', 'gravações')), h('span', { class: 'dim num' }, br(s.last)), s.unrated > 0 && h('span', { class: 'tag' }, s.unrated === s.takes ? 'Sem a sua nota' : `${s.unrated} sem a sua nota`)))); };
+    h('span', { class: 'about' }, h('span', {}, many(s.takes, 'gravação', 'gravações')), h('span', { class: 'dim num' }, br(s.last)), s.unrated > 0 && h('span', { class: 'tag' }, s.unrated === s.takes - s.copies ? 'Sem a sua nota' : `${s.unrated} sem a sua nota`)))); };
   function draw() {
     const show = data.songs.filter((s) => plain(`${s.title} ${s.artist}`).includes(plain(find))).sort(ORDERS[order][1]);
     grid.replaceChildren(show.length || (data.loose && !find) ? h('ul', { class: 'folders' }, show.map(folder), data.loose > 0 && !find && h('li', {}, h('a', { class: 'folder loose', href: '#/ensaios/musica/0' }, h('span', { class: 'tape' }, 'Falta dizer a música'), h('span', { class: 'pic' }, h('span', { 'aria-hidden': 'true' }, '?')), h('span', { class: 'about' }, h('span', {}, many(data.loose, 'gravação', 'gravações')))))) : empty('', 'Nenhuma pasta com esse nome.'));
@@ -65,7 +65,7 @@ export async function folder(main, id) {
   const loose = id === '0', f = loose ? { title: 'Falta dizer a música', takes: (await api('GET', '/folders/loose')).takes, members: 0 } : await api('GET', `/folders/${id}`);
   let by = loose ? 'data' : localStorage.getItem('bm-takes-ordem') || 'data', up = localStorage.getItem('bm-takes-sentido') === '1', only = false, pair = null;
   const list = h('div', {}), bar = h('div', { class: 'row between spaced' }), sum = h('p', { class: 'dim num' }), evo = h('div', {});
-  const sorted = () => f.takes.filter((t) => !only || !t.mine).sort((a, b) => {
+  const sorted = () => f.takes.filter((t) => !only || (!t.mine && !t.copy)).sort((a, b) => {
     if (by === 'data') return up ? byWhen(a, b) : byWhen(b, a);
     if (a.avg === null || b.avg === null) return (a.avg === null) - (b.avg === null) || byWhen(b, a); // sem nota fica sempre no fim
     return (up ? a.avg - b.avg : b.avg - a.avg) || byWhen(b, a);
@@ -75,21 +75,21 @@ export async function folder(main, id) {
   const line = (t) => {
     const mean = h('div', {}), redraw = () => mean.replaceChildren(score(t, f.members));
     redraw();
-    return h('li', { class: 'take' }, h('a', { class: 'open', href: `#/take/${t.id}` }, pic(t), h('span', { class: 'what' }, h('b', {}, loose && t.title ? t.title : when(t)), h('span', { class: 'dim small num' }, [loose && t.title && when(t), t.rehearsal !== 'Ensaio' && t.rehearsal, clock(t.end - t.start), t.bpm && `${t.bpm} BPM`, t.comments > 0 && many(t.comments, 'observação', 'observações'), t.location].filter(Boolean).join(' · ')), t.best && h('span', { class: 'tag ok' }, 'Melhor take'))),
+    return h('li', { class: 'take' }, h('a', { class: 'open', href: `#/take/${t.id}` }, pic(t), h('span', { class: 'what' }, h('b', {}, loose && t.title ? t.title : when(t)), h('span', { class: 'dim small num' }, [loose && t.title && when(t), t.rehearsal !== 'Ensaio' && t.rehearsal, clock(t.end - t.start), t.bpm && `${t.bpm} BPM`, t.comments > 0 && many(t.comments, 'observação', 'observações'), t.location].filter(Boolean).join(' · ')), t.best && h('span', { class: 'tag ok' }, 'Melhor take'), t.copy && h('span', { class: 'tag', title: 'O mesmo vídeo está na pasta em uma versão mais comprida. Não precisa de nota.' }, 'Repetida: mesmo vídeo, mais curto'))),
       loose ? h('a', { class: 'btn sm', href: `#/ensaio/${t.rehearsal_id}` }, 'Dizer a música') : [mean, pair ? toCompare(t) : h('div', { class: 'mine' }, h('span', { class: 'small dim' }, 'Sua nota'), rate(t, () => { redraw(); head(); tools(); }))]);
   };
   function head() {
-    const given = f.takes.filter((t) => t.avg !== null), mean = given.length ? given.reduce((a, t) => a + t.avg, 0) / given.length : null;
-    sum.textContent = [f.artist, many(f.takes.length, 'gravação', 'gravações'), mean !== null && `média ${grade(mean)}`, given.length > 1 && `melhor ${grade(Math.max(...given.map((t) => t.avg)))}`].filter(Boolean).join(' · ');
+    const copies = f.takes.filter((t) => t.copy).length, given = f.takes.filter((t) => t.avg !== null), mean = given.length ? given.reduce((a, t) => a + t.avg, 0) / given.length : null;
+    sum.textContent = [f.artist, many(f.takes.length, 'gravação', 'gravações') + (copies ? ` (${many(copies, 'repetida', 'repetidas')})` : ''), mean !== null && `média ${grade(mean)}`, given.length > 1 && `melhor ${grade(Math.max(...given.map((t) => t.avg)))}`].filter(Boolean).join(' · ');
     evo.replaceChildren(loose ? '' : evolution(f.takes));
   }
   function tools() {
-    const left = f.takes.filter((t) => !t.mine).length;
+    const left = f.takes.filter((t) => !t.mine && !t.copy).length;
     bar.replaceChildren(h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Ordenar por'), h('div', { class: 'tabs' }, order('data', 'Data', ['mais novo primeiro', 'mais antigo primeiro']), !loose && order('nota', 'Nota', ['maior primeiro', 'menor primeiro']))),
       loose ? '' : h('div', { class: 'row' }, (only || (left > 0 && left < f.takes.length)) && h('button', { type: 'button', class: 'sm', 'aria-pressed': String(only), onclick: () => { only = !only; draw(); } }, `Sem a minha nota (${left})`), f.takes.length > 1 && h('button', { type: 'button', class: 'sm', 'aria-pressed': String(Boolean(pair)), onclick: () => { pair = pair ? null : []; draw(); } }, pair ? 'Cancelar comparação' : 'Comparar dois')));
   }
   function draw() {
-    if (f.takes.every((t) => t.mine)) only = false;
+    if (f.takes.every((t) => t.mine || t.copy)) only = false;
     const show = sorted();
     tools();
     list.replaceChildren(pair ? h('p', { class: 'notice calm spaced' }, pair.length ? 'Agora escolha o segundo.' : 'Escolha dois ensaios para ver lado a lado.') : '', show.length ? h('ul', { class: 'list' }, show.map(line)) : empty('', loose ? 'Todas as gravações já têm música.' : 'Esta música ainda não apareceu em nenhum ensaio.'));
