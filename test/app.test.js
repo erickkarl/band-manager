@@ -336,6 +336,9 @@ test('partitura que toca, preparo de cada um e agenda', async () => {
   const i = await member.ok('GET', `/materials/${gp}/info`);
   assert.deepEqual([i.ext, i.kind, i.song.id, i.mine, i.auto], ['gp', 'tablatura', song, ['baixo'], false]);
   assert.ok((await member('GET', `/materials/${gp}`)).buf.equals(raw));
+  const legal = await fetch(ORIGIN + '/privacidade.html'); // o Google exige esta página, aberta a quem não tem conta
+  assert.equal(legal.status, 200);
+  assert.match(await legal.text(), /Google Drive/);
   const page = await fetch(ORIGIN + '/partitura.html');
   assert.equal(page.status, 200); assert.match(page.headers.get('content-security-policy'), /style-src 'self' 'unsafe-inline'/);
   assert.ok(!/unsafe-inline/.test((await fetch(ORIGIN + '/')).headers.get('content-security-policy')));

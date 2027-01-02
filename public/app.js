@@ -70,7 +70,7 @@ async function route() {
     if (me.setup) return auth(h('form', { onsubmit: enter('/setup') }, h('h1', {}, 'Comece pela sua banda'), h('p', { class: 'dim' }, 'Esta primeira conta administra a banda e convida os outros integrantes.'), field('Nome da banda', input('band', { required: true })), account(true), h('button', { class: 'primary' }, 'Criar banda')));
     const inv = /^\/convite\/([\w-]+)$/.exec(path);
     if (inv) return await invited(inv[1], me);
-    if (!me.user) return auth(h('form', { onsubmit: enter('/login') }, h('h1', {}, 'Band Manager'), account(false), h('button', { class: 'primary' }, 'Entrar'), h('p', { class: 'dim small' }, 'Esqueceu a senha? Peça um link novo a quem instalou o Band Manager.')));
+    if (!me.user) return auth(h('form', { onsubmit: enter('/login') }, h('h1', {}, 'Band Manager'), account(false), h('button', { class: 'primary' }, 'Entrar'), h('p', { class: 'dim small' }, 'Esqueceu a senha? Peça um link novo a quem instalou o Band Manager.'), h('p', { class: 'small' }, h('a', { href: '/privacidade.html' }, 'Privacidade'))));
     if (!me.band) return auth(h('form', { onsubmit: (e) => e.preventDefault() }, h('h1', {}, `Oi, ${me.user.name}`), h('p', {}, me.user.owner ? 'Você ainda não tem nenhuma banda.' : 'Você não está em nenhuma banda. Abra o link de convite que receber.'), me.user.owner && h('button', { type: 'button', class: 'primary', onclick: () => newBand() }, 'Criar banda'), h('button', { type: 'button', onclick: act(async () => { await api('POST', '/logout'); await route(); }) }, 'Sair')));
     const found = pages.map(([re, ...x]) => [re.exec(path), ...x]).find(([m]) => m);
     if (!found) { location.hash = '#/'; return; }

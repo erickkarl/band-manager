@@ -8,3 +8,6 @@
 		flush_interval -1
 	}
 }
+
+# Outros sites da mesma máquina: um arquivo .caddy por site em caddy/config/sites. Ficam fora do código e não somem ao publicar.
+import /config/sites/*.caddy

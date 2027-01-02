@@ -10,6 +10,8 @@ git archive --format=tar HEAD | ssh "$DESTINO" "set -e
   rm -rf '$BASE/codigo.novo'; mkdir -p '$BASE/codigo.novo'; tar xf - -C '$BASE/codigo.novo'
   test -f '$BASE/.env' || { echo 'Falta $BASE/.env (veja deploy/exemplo.env)'; exit 1; }
   cp '$BASE/.env' '$BASE/codigo.novo/deploy/.env'
+  # o modelo de texto é montado à parte e some quando alguém limpa as imagens do servidor
+  if grep -q '^PESQUISADOR_LLAMA=bm-llama' '$BASE/.env' && ! docker image inspect bm-llama >/dev/null 2>&1; then docker build -t bm-llama '$BASE/codigo.novo/pesquisador/modelo'; fi
   cd '$BASE/codigo.novo/deploy' && docker compose build
   rm -rf '$BASE/codigo.antes'; if [ -d '$BASE/codigo' ]; then mv '$BASE/codigo' '$BASE/codigo.antes'; fi
   mv '$BASE/codigo.novo' '$BASE/codigo'
