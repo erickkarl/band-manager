@@ -11,7 +11,7 @@ test('uma linha gigante não trava a leitura', () => {
   for (const x of ['{' + ' '.repeat(60_000), 'e|' + '-'.repeat(60_000), 'A '.repeat(30_000), '[A]'.repeat(20_000), '{c:' + ' '.repeat(1900)]) parseSheet(x + '\nfim');
   assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
 });
-import { isChord, isSheet, parseSheet, toPro, toLyrics, toText, transpose, flats, keyAt, guessKey, tuned, draftSheet, frets, pitch, progression, chart } from '../public/cifra.js';
+import { isChord, isSheet, parseSheet, toPro, toLyrics, toText, transpose, flats, keyAt, guessKey, tuned, draftSheet, frets, pitch, progression, chart, hasWords } from '../public/cifra.js';
 
 test('reconhece acordes e não confunde com palavras', () => {
   for (const c of ['C', 'F#m7(b5)', 'Bb', 'D/F#', 'C7M', 'G6/9', 'E5+', 'C#°', 'Am7', 'Gsus4', 'A4', 'Dm7/9', 'Bm7/5-', 'Cadd9', 'E7(#9)', '(Em)']) assert.ok(isChord(c), c);
@@ -62,7 +62,7 @@ test('o que fica guardado para usar sem internet existe', async () => {
   const fs = await import('node:fs'), code = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   const base = new Function(`${/const BASE = [\s\S]*?;\n/.exec(code)[0]} return BASE;`)();
   for (const u of base) if (u !== '/') assert.ok(fs.existsSync(new URL(`../public${u}`, import.meta.url)), u);
-  const used = fs.readdirSync(new URL('../public/', import.meta.url)).filter((f) => f.endsWith('.js') && !['sw.js', 'partitura.js'].includes(f));
+  const used = fs.readdirSync(new URL('../public/', import.meta.url)).filter((f) => f.endsWith('.js') && f !== 'sw.js' && !/^(partitura|braco|editor)/.test(f)); // o visualizador fica guardado quando é aberto; o editor precisa do servidor
   for (const f of used) assert.ok(base.includes(`/${f}`), `${f} falta em sw.js`);
 });
 
@@ -76,4 +76,25 @@ test('afinação mais baixa: quantos semitons a mão compensa', () => {
   assert.equal(tuned('E A D G'), 0);
   assert.equal(tuned('D A D F# A D'), 0);
   assert.equal(tuned(''), 0);
+});
+test('cifra só com compassos: lê, transpõe e não vira letra', () => {
+  const t = '{c: Ensaio}\n| Em | C G | N.C. | D | (4x)\n| A |';
+  assert.equal(hasWords(t), false); assert.equal(hasWords('[Em]A rua dorme'), true); assert.equal(toLyrics(t), '');
+  assert.equal(toText(t, 2), '[Ensaio]\n| F#m | D A | N.C. | E | (4x)\n| B |');
+});
+test('acordes em cima do ritmo continuam no lugar, e o risco embaixo da tablatura não vira compasso', () => {
+  assert.equal(toPro('  G         D\n| / / / / | / / / / |').split('\n').length, 1); assert.match(toPro('  G         D\n| / / / / | / / / / |'), /\[G\].*\[D\]/);
+  const tab = 'e|--0--2--3--5--|\nB|--0--3--0--5--|\n   |  |  |  |'; assert.equal(toPro(tab), tab); assert.equal(toText(tab), tab);
+  assert.equal(toPro('G D\n(2x)').split('\n').length, 2); assert.equal(toPro('| G | D |\n| N.C. | (4x)').split('\n').length, 2);
+});
+test('na tela, cada compasso vira uma casa e a repetição fica onde foi escrita', async () => {
+  class El { constructor(tag) { this.tag = tag; this.kids = []; this.className = ''; this.style = {}; this.dataset = {}; } append(...k) { this.kids.push(...k.flat(Infinity)); } appendChild(k) { this.kids.push(k); } setAttribute(k, v) { if (k === 'class') this.className = v; } addEventListener() {} }
+  const before = { document: globalThis.document, Node: globalThis.Node };
+  globalThis.Node = El; globalThis.document = { createElement: (t) => new El(t), createTextNode: (t) => String(t), addEventListener() {}, querySelector: () => new El('x'), getElementById: () => new El('x'), documentElement: new El('html'), body: new El('body') };
+  try {
+    const { sheetRows } = await import('../public/folha.js'), text = (x) => (x instanceof El ? x.kids.map(text).join(x.className.startsWith('casa') ? '+' : '') : String(x));
+    const draw = (l) => sheetRows(l, (c) => c)[0].el.kids.filter((x) => x instanceof El).map((x) => (x.className === 'times' ? `(${text(x)})` : text(x))).join(' ');
+    assert.equal(draw('| Em | C | (3x)'), 'Em C (3x)'); assert.equal(draw('G D (2x) | Em C (4x)'), 'G+D (2x) Em+C (4x)'); assert.equal(draw('| Em | C | (2x) | G | D |'), 'Em C (2x) G D');
+    assert.equal(draw('| Em | | C | |'), 'Em % C %'); assert.equal(draw('| Em | C | (1) G | (2) D |'), 'Em C (1)+G (2)+D'); assert.equal(draw('| N.C. | (8x)'), '– (8x)');
+  } finally { Object.assign(globalThis, before); }
 });

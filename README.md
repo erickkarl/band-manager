@@ -23,11 +23,15 @@ O reconhecimento pelo que é cantado erra pouco, mas nem sempre acha: em ensaios
 ## O que ele faz
 
 - **Ensaios**: o vídeo que alguém põe na pasta da banda no Drive entra sozinho; também dá para enviar pelo navegador. O app acha onde cada música começa e termina, diz qual é e sugere os cortes. Alguém da banda revisa, e só então ele corta, faz a thumbnail e a descrição e manda para o Drive. Duas músicas grudadas podem ser divididas, e um corte partido em dois, juntado. O **Resumo** deixa um texto pronto para o grupo da banda.
-- **Observações**: qualquer integrante escreve em um momento exato do vídeo, para a banda toda ou para um instrumento. Os outros respondem ali mesmo e marcam como resolvida. A banda também escolhe o melhor take de cada música.
+- **Pastas por música**: cada música reúne todos os ensaios dela, por data ou por nota. Cada integrante dá a sua nota de 1 a 10; a média, a evolução e a comparação de dois ensaios lado a lado ficam na pasta.
+- **Observações**: qualquer integrante escreve em um momento exato do vídeo, para a banda toda ou para um instrumento, e ela aparece por cima da imagem quando o vídeo passa por ali. Os outros respondem ali mesmo e marcam como resolvida. A banda também escolhe o melhor take de cada música.
 - **Músicas**: a partir do nome, o app acha a gravação original e reúne letra, tom, BPM, afinação, estrutura, tablaturas, partituras, tutoriais e dicas por instrumento. O que ninguém conferiu aparece como não conferido.
 - **Tocar**: letra ou cifra que anda sozinha, troca de tom, capotraste, posição da mão quando a afinação é mais baixa, metrônomo, contagem, repetição de um trecho e, se a gravação foi enviada, um botão para cada instrumento.
+- **Tablaturas**: um visualizador próprio toca Guitar Pro e MusicXML com faixas, velocidade, treino, repetição, metrônomo, troca de tom, braço, teclado ou bateria ao vivo e recados por compasso. O som pode ser o do arquivo, o da gravação original ou o de um ensaio. A tablatura vem de um arquivo (enviado ou posto na pasta da música no Drive), de um texto colado, do editor do app, do rascunho feito pelo áudio ou de uma base gerada com os acordes. O app não copia tablaturas de outros sites.
+- **Acordes do próprio ensaio**: o app ouve um take de cada música, mostra o acorde do momento sobre o vídeo, diz o andamento (e se a banda acelerou) e monta uma base que toca junto com a gravação. Quando a música não tem cifra, entra uma de rascunho, compasso por compasso. São estimativas: precisam ser conferidas.
 - **Gravação original**: quem envia o áudio de uma música ganha tom, BPM, acordes, faixas separadas por instrumento e um rascunho de cifra e de tablatura (Guitar Pro). Rascunho é ponto de partida: precisa ser conferido.
-- **Agenda**: lista de cada show ou ensaio, com o que falta estudar, e modo palco. Quem abriu a lista antes consegue vê-la sem internet (precisa de endereço https).
+- **Agenda**: lista de cada show ou ensaio, com quem vai, o que falta estudar, o que vale a pena ensaiar e modo palco. Quem abriu a lista antes consegue vê-la sem internet (precisa de endereço https).
+- **Afinador e metrônomo**: funcionam no próprio aparelho, sem enviar o som.
 
 Cada pessoa vê primeiro o que serve para o instrumento dela, e pode trocar em "Vendo".
 
@@ -78,6 +82,7 @@ Pode ir em `data/config.env`, uma por linha, ou no ambiente.
 | `BM_DATA` | `./data` | Pasta dos dados (só no ambiente) |
 | `BM_QUEUE` | `fila` dentro dos dados | Pedidos para o pesquisador |
 | `BM_VIGIA` | 60000 | De quanto em quanto tempo (ms) procurar trabalho na pasta da banda no Drive; 0 desliga |
+| `BM_TABS` | 300000 | De quanto em quanto tempo (ms) procurar tablaturas novas nas pastas das músicas no Drive; 0 desliga |
 | `BM_LIVRE_GB` | 0 | Espaço mínimo livre; abaixo dele, saem as cópias de vídeo que já estão inteiras no Drive. 0 desliga |
 | `BM_LOTE` | 4 | Músicas ouvidas por vez no reconhecimento |
 | `BM_OUVIR` | `./ouvir/ouvir.js` | Módulo que escuta os áudios |

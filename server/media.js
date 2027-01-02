@@ -63,19 +63,22 @@ export async function probe(file) {
     width: v.width, height: v.height,
     vcodec: v.codec_name, acodec: a.codec_name, pixFmt: v.pix_fmt,
     container: j.format.format_name,
-    recordedAt: j.format.tags?.creation_time || null,
+    // O iPhone guarda à parte o momento da gravação: o outro campo muda quando o vídeo é aparado ou exportado.
+    recordedAt: String(j.format.tags?.['com.apple.quicktime.creationdate'] || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2') || j.format.tags?.creation_time || null,
     title: String(j.format.tags?.title || ''), place: placeIn(j.format.tags || {}),
   };
 }
 
-// Navegadores tocam H.264 + AAC em MP4/MOV. O resto precisa de uma cópia leve.
+// Navegadores tocam H.264 + AAC em MP4/MOV. O resto precisa de uma cópia leve, e o 4K também: é pesado demais
+// para assistir no celular, e com a cópia leve o original pode sair daqui quando faltar espaço.
 export function needsProxy(p) {
-  return !(p.vcodec === 'h264' && p.acodec === 'aac' && /mp4|mov/.test(p.container) && p.pixFmt === 'yuv420p');
+  return Math.min(p.width, p.height) > 1080 || !(p.vcodec === 'h264' && p.acodec === 'aac' && /mp4|mov/.test(p.container) && p.pixFmt === 'yuv420p');
 }
 
 export function makeProxy(src, dest, duration, onProgress) {
-  return run(FFMPEG, ['-y', '-v', 'error', ...SAFE, '-i', src, '-map', '0:v:0', '-map', '0:a:0',
-    '-vf', 'scale=-2:min(480\\,ih)', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-g', '60', '-pix_fmt', 'yuv420p',
+  // Vídeo de celular em 4K a 60 quadros: a cópia leve não precisa do filtro de bordas nem de mais de 30 quadros, e fica pronta bem antes.
+  return run(FFMPEG, ['-y', '-v', 'error', ...SAFE, '-skip_loop_filter', 'all', '-i', src, '-map', '0:v:0', '-map', '0:a:0',
+    '-vf', 'fps=min(30\\,source_fps),scale=-2:min(480\\,ih):flags=fast_bilinear', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-g', '60', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+faststart', '-progress', 'pipe:1', dest], { onProgress, duration });
 }
 
@@ -248,6 +251,12 @@ export async function makeThumb({ src, at, title, subtitle, dest }) {
   }
   if (!fs.existsSync(dest)) throw new Error('Não consegui tirar a thumbnail neste ponto do vídeo.');
 }
+
+/** O som de um trecho em um arquivo à parte, para analisar. */
+export const cutAudio = (src, start, end, dest) => run(FFMPEG, ['-y', '-v', 'error', '-ss', String(start), ...SAFE, '-i', src, '-map', '0:a:0', '-t', String(end - start), '-ac', '2', '-ar', '44100', '-f', 'wav', dest]);
+
+/** Um quadro simples, para as listas enquanto o corte (e a thumbnail dele) não existe. */
+export const makeStill = (src, at, dest) => run(FFMPEG, ['-y', '-v', 'error', '-ss', String(at), ...SAFE, '-i', src, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:270:force_original_aspect_ratio=increase,crop=480:270,setsar=1', '-q:v', '5', '-update', '1', dest]);
 
 /** Corte exato (recodifica, em vez de pular para o quadro-chave mais próximo). */
 export async function cutClip({ src, start, end, dest, thumb, meta = {} }, onProgress) {

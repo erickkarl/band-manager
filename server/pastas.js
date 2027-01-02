@@ -4,8 +4,8 @@
 import { all, get, run, parse } from './db.js';
 import { driveOf } from './drive.js';
 import { mark } from './pesquisa.js';
-import { toText } from '../public/cifra.js';
-import { INSTRUMENTS, KINDS, FOLDERS, cleanName, titleKey, fileHour, brDate, clock } from './nomes.js';
+import { toText, hasWords } from '../public/cifra.js';
+import { INSTRUMENTS, KINDS, FOLDERS, cleanName, titleKey, hourOf, brDate, clock } from './nomes.js';
 
 export async function songFolder(song, sub) {
   const d = driveOf(song.band_id);
@@ -24,7 +24,7 @@ export function keepFolder(reh) {
   if (key.startsWith('dia:') && !sameDay(reh)) run('UPDATE drive_items SET key = ? WHERE band_id = ? AND key = ?', `ensaio:${reh.id}`, reh.band_id, key);
 }
 export const fullName = (reh) => {
-  const hour = fileHour(reh.original_name);
+  const hour = hourOf(reh);
   return cleanName(`Ensaio completo - ${reh.date}${hour ? ` ${hour}` : sameDay(reh) ? ` (${reh.original_name.replace(/\.\w{2,4}$/, '')})` : ''}`);
 };
 export async function rehearsalFolder(reh) {
@@ -59,7 +59,7 @@ ${s.notes ? `<h2>Anotações da banda</h2><p>${e(s.notes).replaceAll('\n', '<br>
 ${structure.length ? `<h2>Estrutura</h2>${ul(structure.map((x) => `${x.inicio === null || x.inicio === undefined ? '' : `<b>${clock(x.inicio)}</b> `}${e(x.parte)}${x.nota ? `: ${e(x.nota)}` : ''}${x.acordes ? `<br>${e(x.acordes)}` : ''}`))}` : ''}
 ${parts ? `<h2>Por instrumento</h2>${parts}` : ''}${common.length ? `<h2>Para todos</h2>${ul(common.map(matLine))}` : ''}
 ${comments.length ? `<h2>Observações dos ensaios</h2>${ul(comments.map((c) => `${brDate(c.date)}, take ${c.take}, ${clock(c.at - c.start)}${c.instrument ? ` [${INSTRUMENTS[c.instrument]}]` : ''}: ${e(c.text)} (${e(c.author)}${c.done ? ', resolvida' : ''})`))}` : ''}
-${s.chords ? `<h2>Cifra${draft(s) ? ' (rascunho automático, falta conferir)' : ''}</h2><pre style="font-family:'Courier New'">${e(toText(s.chords))}</pre>` : s.lyrics ? `<h2>Letra</h2><p>${e(s.lyrics).replaceAll('\n', '<br>')}</p>` : ''}
+${s.lyrics && s.chords && !hasWords(s.chords) ? `<h2>Letra</h2><p>${e(s.lyrics).replaceAll('\n', '<br>')}</p>` : ''}${s.chords ? `<h2>Cifra${draft(s) ? ' (rascunho automático, falta conferir)' : ''}</h2><pre style="font-family:'Courier New'">${e(toText(s.chords))}</pre>` : s.lyrics ? `<h2>Letra</h2><p>${e(s.lyrics).replaceAll('\n', '<br>')}</p>` : ''}
 ${doubts.length ? `<h2>A conferir</h2>${ul(doubts.map(e))}` : ''}${sources.length ? `<h2>Fontes</h2>${ul(sources.map((x) => link(x.url, x.name || x.url)))}` : ''}`);
 }
 

@@ -11,6 +11,9 @@ import { makeRoom } from './espaco.js';
 import './bandas.js';
 import './ensaios.js';
 import './repertorio.js';
+import './notas.js';
+import './tabs.js';
+import './tabs-drive.js';
 
 function authorize(ctx, access) {
   ctx.user = currentUser(ctx.req);

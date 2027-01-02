@@ -136,16 +136,40 @@ class Drive {
     for (let depth = 0, seen = 0; level.length && depth < 5 && seen < 150; depth++) {
       const next = [];
       for (let i = 0; i < level.length; i += 20) {
-        const group = level.slice(i, i + 20), p = new URLSearchParams({ q: `(${group.map((f) => `${q(f)} in parents`).join(' or ')}) and (mimeType = '${FOLDER}' or mimeType contains 'video/') and trashed = false`, orderBy: 'modifiedTime desc', pageSize: '200', fields: `files(${LISTED})`, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
+        const group = level.slice(i, i + 20), p = new URLSearchParams({ q: `(${group.map((f) => `${q(f)} in parents`).join(' or ')}) and (mimeType = '${FOLDER}' or mimeType contains 'video/') and trashed = false`, orderBy: 'modifiedTime desc', pageSize: '200', fields: `nextPageToken,files(${LISTED})`, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
         seen += group.length;
-        for (const f of (await this.#json(`/drive/v3/files?${p}`)).files) {
-          if (f.id === skip || (f.mimeType !== FOLDER && this.#mine(f))) continue; // nas pastas do app a banda também põe vídeos
-          if (f.mimeType === FOLDER) next.push(f.id); else videos.push(f);
+        for (let page = 0, more = true; more && page < 25; page++) { // 200 por vez, até 5.000
+          const r = await this.#json(`/drive/v3/files?${p}`);
+          for (const f of r.files) {
+            if (f.id === skip || (f.mimeType !== FOLDER && this.#mine(f))) continue; // nas pastas do app a banda também põe vídeos
+            if (f.mimeType === FOLDER) next.push(f.id); else videos.push(f);
+          }
+          if ((more = Boolean(r.nextPageToken))) p.set('pageToken', r.nextPageToken);
         }
       }
       level = next;
     }
     return videos;
+  }
+  /** Arquivos comuns que a banda pôs nestas pastas: os do app ficam de fora. Uma pasta que não existe mais não atrapalha as outras. */
+  async filesIn(folders) {
+    const out = [], read = async (group) => {
+      const p = new URLSearchParams({ q: `(${group.map((f) => `${q(f)} in parents`).join(' or ')}) and mimeType != '${FOLDER}' and trashed = false`, pageSize: '200', fields: `nextPageToken,files(${LISTED})`, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
+      for (let page = 0, more = true; more && page < 25; page++) {
+        const r = await this.#json(`/drive/v3/files?${p}`);
+        out.push(...r.files.filter((f) => !this.#mine(f)));
+        if ((more = Boolean(r.nextPageToken))) p.set('pageToken', r.nextPageToken);
+      }
+    };
+    for (let i = 0; i < folders.length; i += 20) {
+      const group = folders.slice(i, i + 20), mark = out.length;
+      try { await read(group); } catch (e) {
+        if (e.status !== 404) throw e;
+        out.length = mark;
+        for (const f of group) await read([f]).catch((x) => { if (x.status !== 404) throw x; });
+      }
+    }
+    return out;
   }
   #mine(f) { return f?.appProperties?.bandmanager === '1'; }
 

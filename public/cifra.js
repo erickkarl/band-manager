@@ -5,6 +5,8 @@ const CHORD = new RegExp(`^\\(?${ROOT}(?:maj|min|dim|aug|sus|add|m|M|[0-9]|[#b](
 export const isChord = (s) => CHORD.test(s);
 const FILLER = /^(?:\||\|\||%|-|–|\/|:|x\d+|\d+x|\(\d*x?\d*\)|N\.?C\.?)$/i;
 const chordLine = (l) => { if (l.length > 2000) return false; const w = l.trim().split(/\s+/).filter(Boolean); return w.length > 0 && w.some(isChord) && w.every((x) => isChord(x) || FILLER.test(x)); };
+const words = (t) => t.trim().split(/\s+/).filter(Boolean), marks = (t) => words(t).length > 0 && words(t).every((x) => FILLER.test(x)); // só barras, pausas e repetições
+const ALONE = /\d|n\.?c/i, HITS = /[/%–-]/; // "(2x)" e "N.C." valem sozinhos; "/ / / /" e "%" marcam o tempo dos acordes de cima
 const tabLine = (l) => /^\s*[A-Ga-g]?[#b]?\s*\|[-\dhpbrx/\\~()|\s^.*<>=tTsS]{6,}$/.test(l) && /-{2}/.test(l);
 const SECTION = /^(?:intro|introdu|verso|estrofe|pr[ée]|refr|chorus|verse|bridge|ponte|solo|final|outro|coda|parte|interl|instrumental|passagem|riff)/i;
 
@@ -63,9 +65,9 @@ export function parseSheet(source) {
     const named = /^([^[\]:]{2,30}):\s+(.+)$/.exec(t); // "Intro: Em C G D"
     if (named && SECTION.test(named[1]) && chordLine(named[2])) { out.push({ kind: 'section', text: named[1] }); lines.splice(i + 1, 0, named[2]); continue; }
     if (tabLine(l)) { out.push({ kind: 'tab', text: l }); continue; }
-    if (chordLine(l)) {
+    if (chordLine(l) || (marks(l) && l.includes('|') && (ALONE.test(l) || /[%/]/.test(l)) && out.at(-1)?.kind !== 'tab')) {
       const next = lines[i + 1] ?? '';
-      if (next.trim() && !chordLine(next) && !tabLine(next) && !/^\s*[[{]/.test(next)) { out.push({ kind: 'line', parts: over(l, next.trimEnd()) }); i++; }
+      if (chordLine(l) && next.trim() && !chordLine(next) && !(marks(next) && (l.includes('|') || (ALONE.test(next) && !HITS.test(next)))) && !tabLine(next) && !/^\s*[[{]/.test(next)) { out.push({ kind: 'line', parts: over(l, next.trimEnd()) }); i++; }
       else out.push({ kind: 'line', parts: t.split(/\s+/).map((w) => (isChord(w) ? { chord: w, text: ' ' } : { chord: '', text: `${w} ` })) });
       continue;
     }
@@ -77,16 +79,21 @@ export function parseSheet(source) {
 const plainLine = (l) => l.parts.map((p) => p.text).join('');
 export const lineText = plainLine;
 export const hasChords = (l) => l.parts?.some((p) => p.chord);
+/** Linha só de acordes, barras, pausas e repetições, sem letra nenhuma. Um "(2x)" sozinho é da letra. */
+export const onlyChords = (l) => Boolean(hasChords(l) || l.parts?.some((p) => /\||N\.?C\.?|%/i.test(p.text))) && l.parts.every((p) => p.text.trim().split(/\s+/).every((w) => !w || FILLER.test(w)));
+/** A cifra traz a letra junto? */
+export const hasWords = (source) => parseSheet(source).some((l) => l.kind === 'line' && !onlyChords(l) && plainLine(l).trim());
 
 /** Qualquer cifra colada vira o formato padrão. */
 export const toPro = (source) => parseSheet(source).map((l) => (l.kind === 'blank' ? '' : l.kind === 'section' ? `{c: ${l.text}}` : l.kind === 'tab' ? l.text : l.parts.map((p) => (p.chord ? `[${p.chord}]` : '') + p.text).join('').trimEnd())).join('\n');
 /** Só a letra, sem acordes, tablaturas ou nomes de parte. */
-export const toLyrics = (source) => parseSheet(source).filter((l) => l.kind === 'blank' || (l.kind === 'line' && plainLine(l).trim())).map((l) => (l.kind === 'blank' ? '' : plainLine(l).replace(/ {2,}/g, ' ').trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+export const toLyrics = (source) => parseSheet(source).filter((l) => l.kind === 'blank' || (l.kind === 'line' && !onlyChords(l) && plainLine(l).trim())).map((l) => (l.kind === 'blank' ? '' : plainLine(l).replace(/ {2,}/g, ' ').trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 /** Acordes acima da letra, para ler em qualquer editor. */
 export const toText = (source, shift = 0, key = '') => parseSheet(source).map((l) => {
   if (l.kind === 'blank') return '';
   if (l.kind === 'section') return `[${l.text}]`;
   if (l.kind === 'tab') return l.text;
+  if (hasChords(l) && onlyChords(l) && l.parts.some((p) => p.text.includes('|'))) return l.parts.flatMap((p) => [p.chord && transpose(p.chord, shift, flats(key, shift)), p.text.trim()]).filter(Boolean).join(' ');
   let a = '', b = '';
   for (const p of l.parts) { const c = p.chord ? transpose(p.chord, shift, flats(key, shift)) : ''; if (c) { if (a.length > b.length) b = b.padEnd(a.length); a = `${a.padEnd(b.length)}${c} `; } b += p.text; }
   return [a.trimEnd(), b.trimEnd()].filter(Boolean).join('\n');

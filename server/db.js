@@ -148,6 +148,26 @@ CREATE TABLE seen_videos (band_id INTEGER NOT NULL REFERENCES bands(id) ON DELET
 INSERT OR IGNORE INTO seen_videos SELECT band_id, drive_id FROM rehearsals WHERE drive_id != '';
 ALTER TABLE bands ADD COLUMN auto_add INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE rehearsals ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;`),
+  // Hora da gravação que o próprio vídeo guarda, para quando o nome do arquivo não diz (IMG_0510.MOV).
+  () => db.exec("ALTER TABLE rehearsals ADD COLUMN hour TEXT NOT NULL DEFAULT ''"),
+  // Nota de cada integrante para cada gravação; ponto a ponto da tablatura com o áudio; recados presos ao compasso; quem vai.
+  () => db.exec(`
+CREATE TABLE ratings (segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10), updated TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), PRIMARY KEY (segment_id, user_id)) WITHOUT ROWID;
+ALTER TABLE materials ADD COLUMN sync TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE materials ADD COLUMN before TEXT NOT NULL DEFAULT '';
+CREATE TABLE bar_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  author TEXT NOT NULL, bar INTEGER NOT NULL, text TEXT NOT NULL, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+CREATE INDEX bar_notes_mat ON bar_notes(material_id, bar);
+CREATE TABLE presence (setlist_id INTEGER NOT NULL REFERENCES setlists(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  answer TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', PRIMARY KEY (setlist_id, user_id)) WITHOUT ROWID;`),
+  // Acordes, batidas e andamento que o app ouviu em cada take.
+  // `take_id`: de que take a tablatura foi tirada; `by_hand`: alguém acertou a sincronia dela.
+  () => db.exec(`
+ALTER TABLE segments ADD COLUMN analysis TEXT NOT NULL DEFAULT '';
+ALTER TABLE materials ADD COLUMN take_id INTEGER;
+ALTER TABLE materials ADD COLUMN by_hand INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX materials_take ON materials(take_id);`),
 ];
 const { user_version: version } = db.prepare('PRAGMA user_version').get();
 if (version > MIGRATIONS.length) throw new Error('Estes dados são de uma versão mais nova do Band Manager.');

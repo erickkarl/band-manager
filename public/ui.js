@@ -14,11 +14,11 @@ export function h(tag, props, ...kids) {
 }
 export const $ = (s, root = document) => root.querySelector(s);
 
-let toastTimer;
+let toastTimer, toastBox;
 /** `undo`: função que desfaz o que acabou de acontecer; aparece como botão. */
 export function toast(msg, bad, undo) {
-  const t = $('#toast');
-  ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(t); // uma janela aberta cobre o resto da página
+  const t = (toastBox ||= $('#toast')), wide = document.fullscreenElement;
+  ([...document.querySelectorAll('dialog[open]')].at(-1) || (wide && wide.tagName !== 'VIDEO' && wide) || document.body).append(t); // uma janela aberta ou a tela cheia cobrem o resto da página
   t.replaceChildren(msg, ...(undo ? [h('button', { type: 'button', class: 'sm', onclick: (e) => { e.stopPropagation(); t.className = ''; undo(); } }, 'Desfazer')] : []));
   t.onclick = () => { t.className = ''; };
   t.className = bad ? 'on bad' : 'on';
@@ -54,10 +54,10 @@ export function sendFile(url, file, onProgress) {
 /** Executa uma ação de botão/formulário: trava enquanto roda e mostra o erro. */
 export const act = (fn) => async (e) => {
   e?.preventDefault?.();
-  const b = e?.submitter || (e?.currentTarget?.tagName === 'BUTTON' ? e.currentTarget : null);
+  const b = e?.submitter || (e?.currentTarget?.tagName === 'BUTTON' ? e.currentTarget : null), had = b && document.activeElement === b;
   if (b) b.disabled = true;
   $('#toast.bad')?.classList.remove('on'); // o erro anterior já não vale
-  try { await fn(e); } catch (err) { toast(err.message, true); } finally { if (b) b.disabled = false; }
+  try { await fn(e); } catch (err) { toast(err.message, true); } finally { if (b) b.disabled = false; if (had && b.isConnected && (document.activeElement || document.body) === document.body) b.focus({ preventScroll: true }); } // quem usa o teclado continua onde estava
 };
 /** Um texto pronto para mandar ao grupo da banda. */
 export const shareText = (title, text, note) => dialog(title, () => {

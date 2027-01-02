@@ -7,13 +7,15 @@ import { Fail, on, need, text, sendFile, receiveFile } from './http.js';
 import { row, ADMIN } from './acesso.js';
 import { driveOf, folderLink } from './drive.js';
 import { driveFile } from './bandas.js';
-import { enqueue, suggest, envelopeFile, describe, redescribe, listen, queueResearch } from './jobs.js';
+import { enqueue, suggest, envelopeFile, describe, redescribe, listen, queueResearch, baseFrom, takeLeft } from './jobs.js';
+import * as acordes from './acordes.js';
 import { cancel, canHear, findSong, nextTake } from './pesquisa.js';
-import { VIDEO_EXT } from './media.js';
+import { VIDEO_EXT, makeStill } from './media.js';
 import { release, OF_REHEARSAL } from './espaco.js';
-import { addRehearsal, newVideos, goesAlone } from './vigia.js';
-import { INSTRUMENTS, clock, cleanName, readFileName, fileHour } from './nomes.js';
+import { addRehearsal, newVideos, goesAlone, isFull } from './vigia.js';
+import { INSTRUMENTS, clock, cleanName, readFileName, hourOf, byWhen } from './nomes.js';
 import { rehearsalKey, keepFolder } from './pastas.js';
+import { AVG, scoresOf } from './notas.js';
 
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
 const exists = (f) => Boolean(f && fs.existsSync(abs(f)));
@@ -21,17 +23,17 @@ export const songOf = (id) => (id ? get('SELECT * FROM songs WHERE id = ?', id) 
 export const needDrive = (band) => need(driveOf(band.id).ready, driveOf(band.id).connected ? 'Falta escolher a pasta da banda no Google Drive, na tela Banda.' : 'Falta conectar o Google Drive da banda, na tela Banda.', 409);
 
 on('GET', '/api/rehearsals', 'member', ({ band }) => all(`
-  SELECT r.id, r.title, r.date, r.original_name, r.location, r.duration, r.status, r.error, COUNT(s.id) AS total, COALESCE(SUM(s.status = 'pronto'), 0) AS done,
+  SELECT r.id, r.title, r.date, r.original_name, r.hour, r.location, r.duration, r.status, r.error, COUNT(s.id) AS total, COALESCE(SUM(s.status = 'pronto'), 0) AS done,
     COALESCE(SUM(r.status = 'pronto' AND s.status IN ('sugerido', 'editado', 'alterado', 'erro') AND (s.title != '' OR s.song_id IS NOT NULL)), 0) AS waiting,
-    (SELECT id FROM segments x WHERE x.rehearsal_id = r.id AND x.thumb != '' ORDER BY x.start LIMIT 1) AS thumb_seg,
-    (SELECT version FROM segments x WHERE x.rehearsal_id = r.id AND x.thumb != '' ORDER BY x.start LIMIT 1) AS thumb_v,
+    (SELECT id FROM segments x WHERE x.rehearsal_id = r.id AND (x.thumb != '' OR r.proxy || r.source != '') ORDER BY x.thumb = '', x.start LIMIT 1) AS thumb_seg,
+    (SELECT version FROM segments x WHERE x.rehearsal_id = r.id AND (x.thumb != '' OR r.proxy || r.source != '') ORDER BY x.thumb = '', x.start LIMIT 1) AS thumb_v,
     (SELECT COUNT(*) FROM comments c WHERE c.rehearsal_id = r.id) AS comments,
     (SELECT group_concat(name, '|') FROM (SELECT DISTINCT COALESCE(NULLIF(x.title, ''), g.title) AS name FROM segments x LEFT JOIN songs g ON g.id = x.song_id WHERE x.rehearsal_id = r.id AND (x.title != '' OR x.song_id IS NOT NULL) ORDER BY x.start)) AS songs
   FROM rehearsals r LEFT JOIN segments s ON s.rehearsal_id = r.id WHERE r.band_id = ? GROUP BY r.id ORDER BY r.date DESC, r.id DESC`, band.id)
-  .map(({ original_name, ...r }) => ({ ...r, hour: fileHour(original_name) }))
+  .map(({ original_name, hour, ...r }) => ({ ...r, hour: hourOf({ original_name, hour }) }))
   .sort((a, b) => (a.date === b.date ? b.hour.localeCompare(a.hour) : 0)));
 
-on('GET', '/api/rehearsals/new', 'member', async ({ band, q }) => (await newVideos(band.id, q.has('agora'))).map((f) => ({ ...driveFile(f, band.id), alone: goesAlone(f, band) })));
+on('GET', '/api/rehearsals/new', 'member', async ({ band, q }) => (await newVideos(band.id, q.has('agora'))).map((f) => ({ ...driveFile(f, band.id), alone: goesAlone(f, band), full: isFull(band.id) })));
 /** Quem adiciona só escolhe o vídeo: data e nome vêm do arquivo, a menos que tenham sido ditos. */
 function about(b, name, created) {
   if (b.date) need(isDate(b.date), 'Data inválida.');
@@ -66,12 +68,12 @@ on('POST', '/api/rehearsals/upload', 'member', async ({ req, q, band }) => {
   return { id };
 }, true);
 
-const segOut = (s, r) => ({ ...s, clip: Boolean(s.clip), thumb: Boolean(s.thumb), best: Boolean(s.best), guess: parse(s.guess || 'null', null), description: describe(s, r, songOf(s.song_id)) });
+const segOut = ({ analysis, ...s }, r) => ({ ...s, clip: Boolean(s.clip), thumb: Boolean(s.thumb), best: Boolean(s.best), guess: parse(s.guess || 'null', null), description: describe(s, r, songOf(s.song_id)) });
 on('GET', '/api/rehearsals/:id', 'user', (ctx) => {
   const r = row(ctx, 'rehearsals', ctx.p.id), { source, proxy, ...pub } = r;
   const jobs = all(`SELECT j.type, j.ref, j.status, j.step, j.progress FROM jobs j WHERE j.status != 'erro' AND (${OF_REHEARSAL}) ORDER BY j.status = 'rodando' DESC, j.id`, r.id);
   return {
-    ...pub, hour: fileHour(r.original_name), admin: ctx.member.role === 'admin', playable: exists(proxy) || exists(source), local: exists(source), jobs, hears: canHear(),
+    ...pub, hour: hourOf(r), admin: ctx.member.role === 'admin', playable: exists(proxy) || exists(source), local: exists(source), jobs, hears: canHear(),
     asking: Boolean(get("SELECT 1 FROM requests WHERE type = 'identificar' AND ref = ?", r.id)),
     failed: all(`SELECT j.type, j.error FROM jobs j WHERE j.status = 'erro' AND j.type IN ('escutar', 'original') AND j.ref = ?`, r.id),
     folder: folderLink(driveOf(r.band_id).item(rehearsalKey(r))?.id),
@@ -95,7 +97,9 @@ on('DELETE', '/api/rehearsals/:id', 'user', (ctx) => {
   need(r.drive_id || !exists(r.source) || !get("SELECT 1 FROM jobs WHERE type = 'original' AND ref = ?", r.id) || ctx.q.has('mesmo'), 'O vídeo ainda não foi para o Drive.', 409);
   run(`DELETE FROM jobs WHERE id IN (SELECT j.id FROM jobs j WHERE ${OF_REHEARSAL})`, r.id);
   cancel('identificar', r.id);
+  const takes = all('SELECT id FROM segments WHERE rehearsal_id = ?', r.id);
   run('DELETE FROM rehearsals WHERE id = ?', r.id);
+  for (const t of takes) takeLeft(t.id, { gone: true });
   driveOf(r.band_id).drop(['ensaio'], r.id);
   fs.rmSync(rehearsalDir(r.id), { recursive: true, force: true });
   return { ok: true };
@@ -159,11 +163,22 @@ function editSegment(s, r, body) {
   const changed = SEG.filter((k) => d[k] !== undefined && d[k] !== s[k]);
   if (!changed.length) return;
   patch('segments', s.id, d, SEG);
+  if (d.start !== undefined && d.start !== s.start) moveSync(s, s.start - d.start);
   if (d.song_id !== undefined || d.title) run("UPDATE segments SET guess = '' WHERE id = ?", s.id);
-  if (d.song_id !== undefined && d.song_id !== s.song_id) run('UPDATE segments SET best = 0 WHERE id = ?', s.id);
+  if (d.song_id !== undefined && d.song_id !== s.song_id) { run('UPDATE segments SET best = 0 WHERE id = ?', s.id); takeLeft(s.id, { to: d.song_id }); }
+  const start = d.start ?? s.start, end = d.end ?? s.end, based = acordes.baseOf({ id: s.id, song_id: d.song_id === undefined ? s.song_id : d.song_id });
+  if (acordes.outgrew(s, start, end)) { run("UPDATE segments SET analysis = '' WHERE id = ?", s.id); if (based && canHear()) enqueue('acordes', s.id); } // entrou um pedaço que ninguém ouviu
+  else if (based && s.analysis && Math.max(Math.abs(start - s.start), Math.abs(end - s.end)) > 1) baseFrom(s.id, true); // a base acompanha o trecho novo
   // Anotação e quem tocou só mudam a descrição: o vídeo já cortado continua valendo.
   if (s.status === 'pronto' && changed.every((k) => ['instruments', 'notes'].includes(k))) return redescribe('id = ?', s.id);
   run("UPDATE segments SET check_note = '', status = CASE WHEN status IN ('pronto', 'cortando', 'alterado') THEN 'alterado' WHEN status = 'na fila' THEN status ELSE 'editado' END WHERE id = ?", s.id);
+}
+/** A tablatura ligada a um take conta o tempo a partir do início dele: se o início muda, os pontos andam junto. */
+function moveSync(s, by) {
+  for (const m of all('SELECT id, sync FROM materials WHERE (song_id = ? OR take_id = ?) AND sync LIKE ?', s.song_id, s.id, `%"take:${s.id}"%`)) {
+    const sync = parse(m.sync, {}), key = `take:${s.id}`;
+    if (sync[key]) { sync[key] = sync[key].map((p) => ({ ...p, ms: Math.round(p.ms + by * 1000) })); run('UPDATE materials SET sync = ? WHERE id = ?', JSON.stringify(sync), m.id); }
+  }
 }
 /** Duas músicas emendadas que ficaram em um trecho só. A segunda parte fica sem nome. */
 on('POST', '/api/segments/:id/split', 'user', (ctx) => {
@@ -171,7 +186,7 @@ on('POST', '/api/segments/:id/split', 'user', (ctx) => {
   need(at >= s.start + 1 && at <= s.end - 1, 'Escolha um ponto no meio da música.');
   return tx(() => {
     editSegment(s, get('SELECT * FROM rehearsals WHERE id = ?', s.rehearsal_id), { end: at });
-    return { id: Number(run("INSERT INTO segments (rehearsal_id, start, end, status, instruments) VALUES (?, ?, ?, 'editado', ?)", s.rehearsal_id, at, s.end, s.instruments).lastInsertRowid) };
+    return { id: Number(run("INSERT INTO segments (rehearsal_id, start, end, status, instruments, analysis) VALUES (?, ?, ?, 'editado', ?, ?)", s.rehearsal_id, at, s.end, s.instruments, s.analysis).lastInsertRowid) };
   });
 });
 /** Uma música que parou no meio e virou dois trechos. Fica o primeiro, até o fim do segundo. */
@@ -179,9 +194,11 @@ on('POST', '/api/segments/:id/join', 'user', (ctx) => {
   const s = row(ctx, 'segments', ctx.p.id), n = get('SELECT * FROM segments WHERE rehearsal_id = ? AND start > ? ORDER BY start LIMIT 1', s.rehearsal_id, s.start);
   need(n, 'Não há outra música depois desta.');
   need(![s, n].some((x) => ['na fila', 'cortando'].includes(x.status)), 'Espere o corte destas músicas terminar.', 409);
-  const song = !s.song_id && !s.title ? { song_id: n.song_id, title: n.title } : {};
+  const song = !s.song_id && !s.title ? { song_id: n.song_id, title: n.title } : {}, same = !s.song_id || !n.song_id || n.song_id === s.song_id; // a nota é da música: não passa para outra
   tx(() => {
-    run('DELETE FROM segments WHERE id = ?', n.id);
+    if (same) run('INSERT OR IGNORE INTO ratings SELECT ?, user_id, score, updated FROM ratings WHERE segment_id = ?', s.id, n.id);
+    if (same) acordes.join(s, n);
+    run('DELETE FROM segments WHERE id = ?', n.id); takeLeft(n.id, { gone: true });
     editSegment(s, get('SELECT * FROM rehearsals WHERE id = ?', s.rehearsal_id), { ...song, end: n.end, notes: [s.notes, n.notes].filter(Boolean).join('\n') });
     if (n.best && (song.song_id || n.song_id === s.song_id)) run('UPDATE segments SET best = 1 WHERE id = ?', s.id);
   });
@@ -192,6 +209,16 @@ on('PATCH', '/api/segments/:id', 'user', (ctx) => {
   const s = row(ctx, 'segments', ctx.p.id);
   editSegment(s, get('SELECT * FROM rehearsals WHERE id = ?', s.rehearsal_id), ctx.body);
   return { ok: true };
+});
+/** Uma base com os acordes deste take. Se ele ainda não foi ouvido, entra na fila. */
+on('POST', '/api/segments/:id/chords', 'user', (ctx) => {
+  const s = row(ctx, 'segments', ctx.p.id);
+  need(s.song_id, 'Diga primeiro que música é esta.');
+  needDrive(ctx.band);
+  if (s.analysis) { const m = baseFrom(s.id); need(m, 'Não deu para entender os acordes deste ensaio. Tente com outro.', 409); return { base: m }; }
+  need(canHear(), 'O reconhecimento de áudio não está instalado neste Band Manager.', 409);
+  enqueue('acordes', s.id);
+  return { listening: true };
 });
 /** Melhor take da música: marcar um desmarca o anterior. */
 on('POST', '/api/segments/:id/best', 'user', (ctx) => {
@@ -219,8 +246,8 @@ on('POST', '/api/segments/:id/accept', 'user', (ctx) => {
 });
 on('DELETE', '/api/segments/:id', 'user', (ctx) => {
   const s = row(ctx, 'segments', ctx.p.id);
-  run("DELETE FROM jobs WHERE type = 'cortar' AND ref = ? AND status != 'rodando'", s.id);
-  run('DELETE FROM segments WHERE id = ?', s.id);
+  run("DELETE FROM jobs WHERE type IN ('cortar', 'acordes') AND ref = ? AND status != 'rodando'", s.id);
+  run('DELETE FROM segments WHERE id = ?', s.id); takeLeft(s.id, { gone: true });
   for (const f of [s.clip, s.thumb]) if (f) fs.rmSync(abs(f), { force: true });
   return { ok: true };
 });
@@ -252,7 +279,21 @@ on('POST', '/api/rehearsals/cut', 'member', ({ band, body }) => {
 });
 const clipName = (s, ext) => cleanName(`${s.title || songOf(s.song_id)?.title || 'Corte'} - ${get('SELECT date FROM rehearsals WHERE id = ?', s.rehearsal_id).date}${s.take > 1 ? ` (take ${s.take})` : ''}`) + ext;
 on('GET', '/api/segments/:id/clip', 'user', (ctx) => { const s = row(ctx, 'segments', ctx.p.id); need(s.clip, 'Este corte ainda não foi feito.', 404); return sendFile(ctx.req, ctx.res, abs(s.clip), { name: clipName(s, '.mp4'), forceDownload: ctx.q.has('baixar') }); });
-on('GET', '/api/segments/:id/thumb', 'user', (ctx) => { const s = row(ctx, 'segments', ctx.p.id); need(s.thumb, 'Sem thumbnail.', 404); return sendFile(ctx.req, ctx.res, abs(s.thumb), { name: clipName(s, '.jpg') }); });
+on('GET', '/api/segments/:id/thumb', 'user', async (ctx) => { const s = row(ctx, 'segments', ctx.p.id); return sendFile(ctx.req, ctx.res, s.thumb ? abs(s.thumb) : await still(s), { name: clipName(s, '.jpg') }); });
+/** Antes do corte ainda não há thumbnail: serve um quadro do vídeo, feito na primeira vez que alguém olha, um por vez. */
+let drawing = Promise.resolve();
+async function still(s) {
+  const r = get('SELECT * FROM rehearsals WHERE id = ?', s.rehearsal_id), at = Math.round((s.start + Math.min(20, (s.end - s.start) / 3)) * 10) / 10, dir = rehearsalDir(r.id), file = path.join(dir, `quadro-${s.id}-${at}.jpg`);
+  const src = [r.proxy, r.source].find(exists);
+  need(src, 'Sem thumbnail.', 404);
+  const make = async () => {
+    if (fs.existsSync(file)) return;
+    for (const f of fs.readdirSync(dir)) if (f.startsWith(`quadro-${s.id}-`)) fs.rmSync(path.join(dir, f), { force: true });
+    await makeStill(abs(src), at, `${file}.part.jpg`); fs.renameSync(`${file}.part.jpg`, file);
+  };
+  await (drawing = drawing.catch(() => {}).then(make));
+  return file;
+}
 
 /** Tela de assistir: o take, a música e os vizinhos. */
 on('GET', '/api/segments/:id', 'user', (ctx) => {
@@ -263,8 +304,9 @@ on('GET', '/api/segments/:id', 'user', (ctx) => {
   return {
     ...segOut(s, r), band_id: r.band_id, admin: ctx.member.role === 'admin', name: s.title || song?.title || '', artist: song?.artist || '', date: r.date, rehearsal: r.title, location: r.location,
     play: clip ? { url: `/api/segments/${s.id}/clip?v=${s.version}`, offset: s.cut_start, from: s.cut_start, to: s.cut_end } : exists(r.proxy) || exists(r.source) ? { url: `/api/rehearsals/${r.id}/video`, offset: 0, from: s.start, to: s.end } : null,
-    prev: near('<', 'DESC'), next: near('>', 'ASC'),
-    takes: song ? all("SELECT x.id, x.take, x.best, q.date FROM segments x JOIN rehearsals q ON q.id = x.rehearsal_id WHERE x.song_id = ? AND x.id != ? ORDER BY x.best DESC, q.date DESC, x.start LIMIT 30", song.id, s.id) : [],
+    sound: acordes.heard(s, song), base: acordes.baseOf(s), hears: canHear(), listening: Boolean(get("SELECT 1 FROM jobs WHERE type = 'acordes' AND ref = ? AND status IN ('fila', 'rodando')", s.id)),
+    prev: near('<', 'DESC'), next: near('>', 'ASC'), ...scoresOf(s.id, r.band_id, ctx.user.id), hour: hourOf(r),
+    takes: song ? all(`SELECT x.id, x.take, x.best, q.date, q.original_name, q.hour, ${AVG('x')} AS avg FROM segments x JOIN rehearsals q ON q.id = x.rehearsal_id WHERE x.song_id = ? AND x.id != ? ORDER BY x.best DESC, q.date DESC, x.start LIMIT 60`, song.id, s.id).map(({ original_name, hour, ...t }) => ({ ...t, hour: hourOf({ original_name, hour }) })).sort((a, b) => b.best - a.best || byWhen(b, a)) : [],
   };
 });
 
@@ -289,10 +331,16 @@ on('POST', '/api/rehearsals/:id/comments', 'user', (ctx) => {
 });
 on('PATCH', '/api/comments/:id', 'user', (ctx) => {
   const c = row(ctx, 'comments', ctx.p.id), { body } = ctx;
-  if (body.text !== undefined || body.instrument !== undefined) {
+  if (body.text !== undefined || body.instrument !== undefined || body.at !== undefined) {
     need(c.user_id === ctx.user.id, 'Só quem escreveu pode mudar a observação.', 403);
     const t = body.text === undefined ? c.text : text(body.text, 2000);
     need(t, 'Escreva a observação.');
+    if (body.at !== undefined) {
+      need(!c.parent && Number.isFinite(body.at) && body.at >= 0 && body.at <= get('SELECT duration FROM rehearsals WHERE id = ?', c.rehearsal_id).duration + 1, 'Tempo inválido.');
+      refreshSong(c); // a música de onde ela saiu também muda
+      run('UPDATE comments SET at = ? WHERE id = ? OR parent = ?', Math.round(body.at * 100) / 100, c.id, c.id);
+      c.at = body.at;
+    }
     run('UPDATE comments SET text = ?, instrument = ?, edited = 1 WHERE id = ?', t, body.instrument === undefined ? c.instrument : instrument(body.instrument), c.id);
   }
   if (body.done !== undefined) run('UPDATE comments SET done = ? WHERE id = ?', body.done ? 1 : 0, c.id);

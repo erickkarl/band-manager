@@ -1,0 +1,23 @@
+/* Instrumento ao vivo (braço, teclado, bateria). Sempre sobre fundo escuro. */
+.braco { position: relative; background: #171d20; border-top: 1px solid var(--desk-line); padding: 6px 0 0; user-select: none; -webkit-user-select: none; }
+.braco-palco { overflow: hidden; } .braco svg { display: block; margin: 0 auto; max-width: 100%; } .braco .campo { overflow: hidden; }
+.braco text { font: 700 14px/1 var(--cond); text-anchor: middle; dominant-baseline: central; fill: var(--desk-text); pointer-events: none; }
+.braco .anda { transition: transform .22s cubic-bezier(.3, .7, .3, 1); }
+.braco .madeira { fill: #2b2420; } .braco .ponto { fill: #574a42; } .braco .traste { stroke: #7f8b8f; stroke-width: 1.5; } .braco .pestana { stroke: #e9e2cf; stroke-width: 6; }
+.braco .corda { stroke: #a8b0b0; } .braco .corda.on { stroke: #fff3c4; } .braco .capo { fill: #d3dbdd; }
+.braco text.solta { fill: var(--desk-text); paint-order: stroke; stroke: #171d20; stroke-width: 7px; } .braco text.casa { font-size: 12px; fill: #7f8f95; } .braco text.casa.forte { font-size: 13px; fill: var(--desk-text); }
+.braco .marca { visibility: hidden; } .braco .marca.on { visibility: visible; }
+.braco .agora rect { fill: var(--tape); stroke: #171d20; stroke-width: 1.5; } .braco .agora text { fill: #15181a; font-size: 15px; }
+.braco .marca.proxima rect { fill: #20282c; stroke: var(--tape); stroke-width: 1.5; stroke-dasharray: 3 2.5; } .braco .marca.proxima text { fill: #d9c67f; }
+.braco .marca text.dedo { font-size: 11px; fill: #fff; paint-order: stroke; stroke: #15181a; stroke-width: 3px; }
+.braco .branca rect { fill: #e8ecec; } .braco .preta rect { fill: #161a1c; stroke: #4b575c; } .braco .tecla text { visibility: hidden; font-size: 13px; fill: #15181a; } .braco .preta text { font-size: 12px; paint-order: stroke; stroke: var(--tape); stroke-width: 2.5px; }
+.braco .tecla.on rect { fill: var(--tape); } .braco .tecla.on text { visibility: visible; }
+.braco .branca.proxima rect { fill: #d8cfa8; } .braco .preta.proxima rect { fill: #6b5c26; } .braco .tecla.proxima text { visibility: visible; fill: #57491a; } .braco .preta.proxima text { fill: #f3e6b4; stroke: #4a4020; }
+.braco .tambor ellipse { fill: #2a3236; stroke: #7f8b8f; stroke-width: 2; } .braco .tambor .aro { fill: none; stroke: #4b575c; stroke-width: 1; } .braco .prato ellipse { fill: #4a4128; stroke: #8f7c3e; stroke-width: 1.5; }
+.braco .peca text { font-size: 13px; } .braco .peca text.jeito { font-size: 11px; }
+.braco .peca.proxima ellipse:first-child { stroke: var(--tape); stroke-dasharray: 4 3; } .braco .peca.on ellipse:first-child { fill: var(--tape); stroke: #fff3c4; } .braco .peca.on .aro { stroke: #a5841b; } .braco .peca.on text { fill: #15181a; }
+/* a troca de nomes fica na faixa dos números, no canto da pestana; a área de toque passa do desenho */
+.braco .braco-nomes { position: absolute; left: 4px; bottom: 2px; min-height: 22px; padding: 0 5px; font: 600 12px/1 var(--cond); border: 1px solid var(--desk-line); border-radius: 4px; background: var(--desk-2); color: var(--desk-text); } .braco .braco-nomes::after { content: ''; position: absolute; inset: -10px -6px -8px -4px; }
+.braco.baixa .braco-nomes { min-height: 18px; bottom: 1px; font-size: 11px; }
+.braco.cordas.canhoto .braco-nomes, .braco.teclas .braco-nomes { left: auto; right: 4px; }
+@media (prefers-reduced-motion: reduce) { .braco .anda { transition: none; } }

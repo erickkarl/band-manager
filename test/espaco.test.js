@@ -48,4 +48,7 @@ test('libera na ordem certa e para quando já há espaço', async () => {
   assert.equal(await makeRoom(100, () => free), 0); // ainda há trabalho com este vídeo
   assert.deepEqual(left(), [3, 4, 5]);
   assert.ok(fs.existsSync(abs('r6.mp4')));
+  fs.writeFileSync(abs('leve4.mp4'), 'x'); run("UPDATE rehearsals SET proxy = 'leve4.mp4' WHERE id = 4");
+  assert.equal(await makeRoom(100, () => free), 1); // sem revisar, mas com cópia leve: continua abrindo sem o original
+  assert.deepEqual(left(), [3, 5]);
 });

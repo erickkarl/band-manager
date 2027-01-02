@@ -1,6 +1,6 @@
 // A cifra na tela: acorde em cima da sílaba, tom e capotraste de cada pessoa, desenho dos acordes.
 import { h } from './ui.js';
-import { chart, parseSheet, transpose, flats, keyAt, guessKey, tuned, frets, hasChords } from './cifra.js';
+import { chart, parseSheet, transpose, flats, keyAt, guessKey, tuned, frets, hasChords, onlyChords } from './cifra.js';
 
 const load = (id) => { try { return JSON.parse(localStorage.getItem(`bm-tom-${id}`)) || {}; } catch { return {}; } };
 const wrap = (n) => ((n + 17) % 12) - 5; // -5 a +6
@@ -29,8 +29,23 @@ function line(l, chord) {
   }
   return words.filter((w) => w.length).map((w) => h('span', { class: 'w' }, w));
 }
+/** Só acordes, com barras: cada compasso vira uma casa de tamanho igual, para acompanhar contando. */
+function barsRow(l, chord) {
+  const row = []; let cell = null, bars = 0, held = true; // `held`: a próxima barra não fecha compasso nenhum
+  const put = (x) => { if (!cell) { cell = []; row.push(cell); bars++; } cell.push(x); };
+  for (const p of l.parts) {
+    if (p.chord) put(chord(p.chord));
+    for (const w of p.text.trim().split(/\s+/).filter(Boolean)) {
+      if (/^\|+$/.test(w)) { if (!cell && !held) { row.push(['%']); bars++; } cell = null; held = false; } // casa vazia: continua o mesmo acorde
+      else if (/\d/.test(w) && /x/i.test(w)) { cell = null; held = true; row.push(`${w.replace(/[^\d]/g, '')}x`); } // a repetição fica onde foi escrita
+      else put(/^n/i.test(w) ? '–' : w);
+    }
+  }
+  if (!bars || row.every((c) => c[0] === '%' && !l.parts.some((p) => p.text.includes('%')))) return null; // só barras: o risco do ritmo embaixo de uma tablatura
+  return h('p', { class: `ch bars${bars > 4 ? ' many' : ''}` }, row.map((c) => (typeof c === 'string' ? h('i', { class: 'times' }, c) : h('span', { class: 'casa' }, c.map((x) => h('b', {}, x))))));
+}
 export const sheetRows = (chords, chord, click) => parseSheet(chords).map((l) => {
-  const el = l.kind === 'blank' ? h('p', { class: 'gap' }) : l.kind === 'section' ? h('p', { class: 'part' }, l.text) : l.kind === 'tab' ? h('p', { class: 'tabl' }, l.text) : h('p', { class: !hasChords(l) ? null : l.parts.some((p) => /[\p{L}\p{N}]/u.test(p.text)) ? 'ch' : 'ch only' }, line(l, chord));
+  const el = l.kind === 'blank' ? h('p', { class: 'gap' }) : l.kind === 'section' ? h('p', { class: 'part' }, l.text) : l.kind === 'tab' ? h('p', { class: 'tabl' }, l.text) : (onlyChords(l) && l.parts.some((p) => p.text.includes('|')) && barsRow(l, chord)) || h('p', { class: !hasChords(l) ? null : l.parts.some((p) => /[\p{L}\p{N}]/u.test(p.text)) ? 'ch' : 'ch only' }, line(l, chord));
   return { ...l, el, words: l.parts?.map((p) => p.text).join('').trim() || '' };
 });
 

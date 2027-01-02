@@ -1,11 +1,13 @@
 import { h, $, api, act, values, field, input, instChips, picked, band as current, toast, empty } from './ui.js';
 import { home } from './inicio.js';
 import { rehearsals, rehearsal } from './ensaios.js';
+import { folder, compare } from './pastas.js';
 import { take, wholeRehearsal } from './take.js';
 import { songs, songPage } from './repertorio.js';
 import { play } from './tocar.js';
 import { shows, show, stage } from './shows.js';
 import { bandPage, newBand } from './banda.js';
+import { tools } from './ferramentas.js';
 
 let cleanup = null, turn = 0;
 const saved = () => Number(localStorage.getItem('bm-banda')) || 0;
@@ -25,9 +27,9 @@ const enter = (url) => act(async (e) => {
 });
 
 const pages = [
-  [/^\/$/, home, 'inicio'], [/^\/ensaios$/, rehearsals, 'ensaios'], [/^\/ensaio\/(\d+)$/, rehearsal, 'ensaios'], [/^\/ensaio\/(\d+)\/assistir$/, wholeRehearsal, 'ensaios'], [/^\/take\/(\d+)$/, take, 'ensaios'],
+  [/^\/$/, home, 'inicio'], [/^\/ensaios$/, rehearsals, 'ensaios'], [/^\/ensaios\/musica\/(\d+)$/, folder, 'ensaios'], [/^\/comparar\/(\d+\/\d+)$/, compare, 'ensaios'], [/^\/ensaio\/(\d+)$/, rehearsal, 'ensaios'], [/^\/ensaio\/(\d+)\/assistir$/, wholeRehearsal, 'ensaios'], [/^\/take\/(\d+)$/, take, 'ensaios'],
   [/^\/repertorio$/, songs, 'repertorio'], [/^\/musica\/(\d+)$/, songPage, 'repertorio'], [/^\/musica\/(\d+)\/tocar$/, play, 'repertorio', true],
-  [/^\/shows$/, shows, 'shows'], [/^\/show\/(\d+)$/, show, 'shows'], [/^\/show\/(\d+)\/palco$/, stage, 'shows', true], [/^\/banda$/, bandPage, 'banda'],
+  [/^\/shows$/, shows, 'shows'], [/^\/show\/(\d+)$/, show, 'shows'], [/^\/show\/(\d+)\/palco$/, stage, 'shows', true], [/^\/banda$/, bandPage, 'banda'], [/^\/ferramentas$/, tools, 'inicio'],
 ];
 
 async function invited(token, me) {

@@ -9,6 +9,7 @@ import { driveOf, folderLink } from './drive.js';
 import { enqueue, redescribe, queueResearch, jobErrors } from './jobs.js';
 import { musica, canHear, canWrite, cancel, findSong, reset, fill, mark, draftChords, youtubeId } from './pesquisa.js';
 import { needDrive } from './ensaios.js';
+import { AVG } from './notas.js';
 import { isSheet, toPro, toLyrics, guessKey } from '../public/cifra.js';
 import { INSTRUMENTS, KINDS, STATUS, cleanName, titleKey } from './nomes.js';
 
@@ -40,6 +41,7 @@ on('GET', '/api/songs', 'member', ({ band, user }) => all(`
     (SELECT group_concat(DISTINCT kind || ':' || instrument) FROM materials m WHERE m.song_id = s.id AND m.hidden = 0) AS mats,
     (SELECT group_concat(json_extract(value, '$.instrument')) FROM json_each(s.guides)) AS guides,
     (SELECT COUNT(*) FROM segments g WHERE g.song_id = s.id) AS takes,
+    (SELECT AVG(${AVG('g')}) FROM segments g WHERE g.song_id = s.id) AS avg,
     (SELECT MAX(r.date) FROM segments g JOIN rehearsals r ON r.id = g.rehearsal_id WHERE g.song_id = s.id) AS last
   FROM songs s WHERE s.band_id = ? ORDER BY s.title COLLATE NOCASE`, user.id, band.id));
 on('GET', '/api/search', 'member', async ({ q }) => {
@@ -76,11 +78,11 @@ on('GET', '/api/songs/:id', 'user', (ctx) => {
   for (const k of ['structure', 'guides', 'doubts', 'sources']) pub[k] = parse(s[k], []);
   const written = parse(auto, {});
   return {
-    ...pub, admin: ctx.member.role === 'admin', hears: canHear(), writes: canWrite(), links: parse(s.links, {}), lyrics_source: parse(s.lyrics_source || 'null', null), cover: Boolean(s.cover), chords_draft: Boolean(s.chords) && written.chords === mark(s.chords), can_draft: !s.chords && Boolean(draftChords(s.id, { dry: true })),
-    auto: Object.keys(written).filter((k) => !['lyrics', 'chords'].includes(k) && String(written[k]) === String(s[k])), folder: folderLink(driveOf(s.band_id).item(`musica:${s.id}`)?.id),
+    ...pub, admin: ctx.member.role === 'admin', hears: canHear(), writes: canWrite(), links: parse(s.links, {}), lyrics_source: parse(s.lyrics_source || 'null', null), cover: Boolean(s.cover), chords_draft: Boolean(s.chords) && written.chords === mark(s.chords), chords_take: Boolean(s.chords && written.chords_take > 0) && written.chords === mark(s.chords), can_draft: !s.chords && Boolean(draftChords(s.id, { dry: true })),
+    auto: Object.keys(written).filter((k) => !['lyrics', 'chords', 'chords_take'].includes(k) && String(written[k]) === String(s[k])), folder: folderLink(driveOf(s.band_id).item(`musica:${s.id}`)?.id),
     materials: all('SELECT * FROM materials WHERE song_id = ? AND hidden = 0 ORDER BY auto, id', s.id).map((m) => ({ id: m.id, kind: m.kind, title: m.title, instrument: m.instrument, url: m.url, source: m.source, note: m.note, auto: m.auto === 1, verified: Boolean(m.verified), youtube: youtubeId(m.url), file: Boolean(m.file), ext: path.extname(m.file).slice(1), mime: m.mime, analysis: parse(m.analysis || 'null', null), stems: Object.keys(parse(m.stems, {})),
       job: m.file ? get("SELECT type, status, step, progress, error FROM jobs WHERE type IN ('analisar', 'escrever', 'material') AND ref = ? ORDER BY type LIMIT 1", m.id) || null : null })),
-    takes: all(`SELECT g.id, g.take, g.start, g.end, g.status, g.drive_link, g.clip != '' AS clip, g.thumb != '' AS thumb, g.version, g.best, r.id AS rehearsal_id, r.date, r.title AS rehearsal,
+    takes: all(`SELECT g.id, g.take, g.start, g.end, g.status, g.drive_link, g.clip != '' AS clip, (g.thumb != '' OR r.proxy || r.source != '') AS thumb, g.version, g.best, r.id AS rehearsal_id, r.date, r.title AS rehearsal, ${AVG('g')} AS avg,
       (SELECT COUNT(*) FROM comments c WHERE c.rehearsal_id = r.id AND c.at BETWEEN g.start AND g.end) AS comments FROM segments g JOIN rehearsals r ON r.id = g.rehearsal_id WHERE g.song_id = ? ORDER BY g.best DESC, r.date DESC, g.start`, s.id),
     sync_error: jobErrors('textos', s.id),
     ready: all('SELECT u.name, y.level, u.id = ? AS me FROM members b JOIN users u ON u.id = b.user_id LEFT JOIN ready y ON y.user_id = u.id AND y.song_id = ? WHERE b.band_id = ? ORDER BY me DESC, u.name COLLATE NOCASE', ctx.user.id, s.id, s.band_id).map((r) => ({ ...r, me: Boolean(r.me) })),
@@ -148,7 +150,7 @@ on('POST', '/api/songs/research', 'member', ({ band }) => {
 /* ---------- materiais ---------- */
 const kindOf = (v) => { need(Object.hasOwn(KINDS, v), 'Escolha o tipo.'); return v; };
 const instOf = (v) => { need(!v || Object.hasOwn(INSTRUMENTS, v), 'Escolha o instrumento.'); return v || ''; };
-function dropFiles(m) { if (m.file) { fs.rmSync(abs(m.file), { force: true }); fs.rmSync(path.join(path.dirname(abs(m.file)), `faixas-${m.id}`), { recursive: true, force: true }); } }
+function dropFiles(m) { if (m.file) { const d = path.dirname(abs(m.file)), n = path.basename(m.file); for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) if (f === n || f.startsWith(`${n}.anterior`)) fs.rmSync(path.join(d, f), { force: true }); fs.rmSync(path.join(path.dirname(abs(m.file)), `faixas-${m.id}`), { recursive: true, force: true }); } }
 on('POST', '/api/songs/:id/links', 'user', (ctx) => {
   const s = row(ctx, 'songs', ctx.p.id), { body } = ctx;
   let u; try { u = new URL(text(body.url, 2000)); } catch { throw new Fail(400, 'Cole um link completo, começando com https://.'); }
@@ -175,10 +177,6 @@ on('POST', '/api/songs/:id/files', 'user', async (ctx) => {
   return { id };
 }, true);
 on('GET', '/api/materials/:id', 'user', (ctx) => { const m = row(ctx, 'materials', ctx.p.id); need(m.file, 'Este material é um link.', 404); return sendFile(ctx.req, ctx.res, abs(m.file), { name: cleanName(m.title) + path.extname(m.file) }); });
-on('GET', '/api/materials/:id/info', 'user', (ctx) => {
-  const m = row(ctx, 'materials', ctx.p.id), s = get('SELECT id, title, artist, bpm FROM songs WHERE id = ?', m.song_id);
-  return { id: m.id, title: m.title, kind: m.kind, instrument: m.instrument, note: m.note, auto: m.auto === 1, ext: path.extname(m.file).slice(1), song: s, band: ctx.member.band_id, mine: ctx.member.instruments.split(',').filter(Boolean) };
-});
 on('GET', '/api/materials/:id/stems/:name', 'user', (ctx) => { const f = parse(row(ctx, 'materials', ctx.p.id).stems, {})[ctx.p.name]; need(f, 'Faixa não encontrada.', 404); return sendFile(ctx.req, ctx.res, abs(f)); });
 on('POST', '/api/materials/:id/analyze', 'user', (ctx) => {
   const m = row(ctx, 'materials', ctx.p.id);
@@ -214,7 +212,9 @@ on('DELETE', '/api/materials/:id', 'user', (ctx) => {
 
 /* ---------- listas de show ---------- */
 on('GET', '/api/setlists', 'member', ({ band, user }) => all(`SELECT l.*, (SELECT COUNT(*) FROM setlist_items i JOIN ready y ON y.song_id = i.song_id AND y.user_id = ? AND y.level = 2 WHERE i.setlist_id = l.id) AS known, (SELECT COUNT(*) FROM setlist_items i WHERE i.setlist_id = l.id AND i.song_id IS NOT NULL) AS songs,
-  (SELECT COALESCE(SUM(s.duration), 0) FROM setlist_items i JOIN songs s ON s.id = i.song_id WHERE i.setlist_id = l.id) AS duration FROM setlists l WHERE l.band_id = ? ORDER BY l.date = '', l.date DESC, l.id DESC`, user.id, band.id));
+  (SELECT COALESCE(SUM(s.duration), 0) FROM setlist_items i JOIN songs s ON s.id = i.song_id WHERE i.setlist_id = l.id) AS duration,
+  (SELECT answer FROM presence p WHERE p.setlist_id = l.id AND p.user_id = ?) AS going, (SELECT COUNT(*) FROM presence p JOIN members b ON b.user_id = p.user_id AND b.band_id = l.band_id WHERE p.setlist_id = l.id AND p.answer = 'vou') AS yes,
+  (SELECT COUNT(*) FROM members b WHERE b.band_id = l.band_id) AS members FROM setlists l WHERE l.band_id = ? ORDER BY l.date = '', l.date DESC, l.id DESC`, user.id, user.id, band.id));
 const listData = (b) => {
   const d = {};
   for (const [k, n] of [['name', 120], ['place', 120], ['notes', 2000]]) if (b[k] !== undefined) d[k] = text(b[k], n);
@@ -232,7 +232,15 @@ on('POST', '/api/setlists', 'member', ({ band, body }) => {
 });
 on('GET', '/api/setlists/:id', 'user', (ctx) => {
   const l = row(ctx, 'setlists', ctx.p.id);
-  return { ...l, items: all(`SELECT i.id, i.song_id, i.note, COALESCE(s.title, i.title) AS title, s.artist, s.key, s.bpm, s.tuning, s.duration, s.status, s.cover != '' AS cover, ${READY} FROM setlist_items i LEFT JOIN songs s ON s.id = i.song_id WHERE i.setlist_id = ? ORDER BY i.pos`, ctx.user.id, l.id), members: get('SELECT COUNT(*) AS n FROM members WHERE band_id = ?', l.band_id).n };
+  return { ...l, items: all(`SELECT i.id, i.song_id, i.note, COALESCE(s.title, i.title) AS title, s.artist, s.key, s.bpm, s.tuning, s.duration, s.status, s.cover != '' AS cover, ${READY} FROM setlist_items i LEFT JOIN songs s ON s.id = i.song_id WHERE i.setlist_id = ? ORDER BY i.pos`, ctx.user.id, l.id), members: get('SELECT COUNT(*) AS n FROM members WHERE band_id = ?', l.band_id).n,
+    presence: all("SELECT u.name, b.instruments, p.answer, COALESCE(p.note, '') AS note, u.id = ? AS me FROM members b JOIN users u ON u.id = b.user_id LEFT JOIN presence p ON p.user_id = u.id AND p.setlist_id = ? WHERE b.band_id = ? ORDER BY me DESC, u.name COLLATE NOCASE", ctx.user.id, l.id, l.band_id).map((p) => ({ ...p, me: Boolean(p.me) })) };
+});
+on('PUT', '/api/setlists/:id/presence', 'user', (ctx) => {
+  const l = row(ctx, 'setlists', ctx.p.id), { answer } = ctx.body;
+  if (answer === null) { run('DELETE FROM presence WHERE setlist_id = ? AND user_id = ?', l.id, ctx.user.id); return { ok: true }; }
+  need(['vou', 'talvez', 'nao'].includes(answer), 'Escolha uma das opções.');
+  run('INSERT INTO presence (setlist_id, user_id, answer, note) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET answer = excluded.answer, note = excluded.note', l.id, ctx.user.id, answer, text(ctx.body.note, 120));
+  return { ok: true };
 });
 on('PATCH', '/api/setlists/:id', 'user', (ctx) => {
   const l = row(ctx, 'setlists', ctx.p.id), { body } = ctx, d = listData(body);

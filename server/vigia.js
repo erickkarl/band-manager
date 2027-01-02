@@ -4,7 +4,7 @@ import { all, get, run } from './db.js';
 import { driveOf } from './drive.js';
 import { text } from './http.js';
 import { enqueue } from './jobs.js';
-import { fits } from './espaco.js';
+import { fits, KEEP } from './espaco.js';
 import { INSTRUMENTS, readFileName } from './nomes.js';
 
 const EVERY = Number(process.env.BM_VIGIA ?? 60_000); // 0 desliga
@@ -35,8 +35,11 @@ export async function newVideos(id, now = false) {
 /** Entra sozinho? Um vídeo menor que a menor música da banda espera alguém decidir. */
 export const goesAlone = (f, band) => { const s = Number(f.videoMediaMetadata?.durationMillis || 0) / 1000; return watching(band) && (!s || s >= band.min_song); };
 
-const working = () => get("SELECT 1 FROM jobs WHERE type IN ('preparar', 'escutar') AND status IN ('fila', 'rodando')");
+/** Um vídeo é preparado enquanto o anterior é ouvido. */
+const working = () => get("SELECT 1 FROM jobs WHERE type = 'preparar' AND status IN ('fila', 'rodando')") || get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'escutar' AND status IN ('fila', 'rodando')").n > 1;
 const resting = new Map(); // banda com o Drive fora do ar: espera um pouco antes de insistir
+const full = new Set(); // banda com vídeo esperando o disco ter espaço
+export const isFull = (id) => full.has(id);
 let looking = false;
 export async function look() {
   if (looking || EVERY <= 0) return;
@@ -48,7 +51,8 @@ export async function look() {
       if (resting.get(id) > Date.now() || !driveOf(id).ready) continue;
       try {
         const found = await newVideos(id), band = get('SELECT * FROM bands WHERE id = ?', id), list = band ? found.filter((x) => goesAlone(x, band)) : [];
-        let f; for (const x of list.slice(0, 5)) if (await fits(Number(x.size || 0))) { f = x; break; } // sem espaço, o vídeo espera: não vira ensaio com erro
+        let f; for (const x of list.slice(0, 5)) if (await fits(Number(x.size || 0), KEEP)) { f = x; break; } // sem espaço, o vídeo espera: não vira ensaio com erro
+        if (list.length && !f) { if (!full.has(id)) console.error('[vigia]', id, 'sem espaço para os próximos vídeos'); full.add(id); } else full.delete(id);
         if (!f || working()) continue;
         const { title, date, sure } = readFileName(f.name, f.createdTime);
         enqueue('preparar', addRehearsal(band, { title, date }, { drive_id: f.id, original_name: f.name, auto: sure ? 1 : 2 }));

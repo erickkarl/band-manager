@@ -184,7 +184,11 @@ export function reset(id) {
   const s = get('SELECT * FROM songs WHERE id = ?', id), auto = parse(s.auto, {}), out = { structure: '[]', guides: '[]', doubts: '[]', sources: '[]', links: '{}', cover: '', auto: '{}', researched: '' };
   for (const k of ['album', 'year', 'duration', 'bpm', 'key', 'time', 'tuning']) if (auto[k] !== undefined && String(auto[k]) === String(s[k])) out[k] = k === 'duration' ? 0 : '';
   if (s.lyrics && auto.lyrics === mark(s.lyrics)) Object.assign(out, { lyrics: '', synced: '', lyrics_source: '' });
-  if (s.chords && auto.chords === mark(s.chords)) out.chords = '';
+  if (s.chords && auto.chords === mark(s.chords)) {
+    if (auto.chords_take > 0) out.auto = JSON.stringify({ chords: auto.chords, chords_take: auto.chords_take }); // veio do ensaio da banda, não da música pesquisada
+    else out.chords = '';
+  }
+  if (auto.chords === 'apagada' || auto.chords_take === 'apagada') out.auto = JSON.stringify({ chords_take: 'apagada' }); // a do ensaio a banda não quis; a da música nova ainda pode vir
   patch('songs', id, out, Object.keys(out));
   run("DELETE FROM materials WHERE song_id = ? AND auto = 1 AND hidden = 0 AND file = ''", id);
   cancel('pesquisar', id); // o pedido era sobre a música antiga
@@ -272,7 +276,7 @@ export function draftChords(id, { dry = false, force = false } = {}) {
   const heard = all("SELECT analysis FROM materials WHERE song_id = ? AND kind = 'audio' AND analysis != '' ORDER BY id DESC", id).map((m) => parse(m.analysis, {})).find((a) => a.chords?.length && s.duration && Math.abs(a.duration - s.duration) <= 4);
   if (!heard || dry) return Boolean(heard);
   const text = draftSheet({ synced: s.synced, chords: heard.chords, structure: parse(s.structure, []), duration: heard.duration });
-  if (text) run('UPDATE songs SET chords = ?, auto = ? WHERE id = ?', text, JSON.stringify({ ...auto, chords: mark(text) }), id);
+  if (text) run('UPDATE songs SET chords = ?, auto = ? WHERE id = ?', text, JSON.stringify({ ...auto, chords: mark(text), chords_take: undefined }), id);
   return Boolean(text);
 }
 async function applySheet(id, a) {

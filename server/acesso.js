@@ -2,11 +2,12 @@
 import { get } from './db.js';
 import { need } from './http.js';
 
-const MSG = { rehearsals: 'Ensaio não encontrado.', segments: 'Trecho não encontrado.', songs: 'Música não encontrada.', materials: 'Material não encontrado.', comments: 'Observação não encontrada.', setlists: 'Esta lista não existe mais.' };
+const MSG = { rehearsals: 'Ensaio não encontrado.', segments: 'Trecho não encontrado.', songs: 'Música não encontrada.', materials: 'Material não encontrado.', comments: 'Observação não encontrada.', setlists: 'Esta lista não existe mais.', bar_notes: 'Este recado foi apagado.' };
 const BAND = {
   segments: 'SELECT r.band_id FROM segments x JOIN rehearsals r ON r.id = x.rehearsal_id WHERE x.id = ?',
   comments: 'SELECT r.band_id FROM comments x JOIN rehearsals r ON r.id = x.rehearsal_id WHERE x.id = ?',
   materials: 'SELECT s.band_id FROM materials x JOIN songs s ON s.id = x.song_id WHERE x.id = ?',
+  bar_notes: 'SELECT s.band_id FROM bar_notes x JOIN materials m ON m.id = x.material_id JOIN songs s ON s.id = m.song_id WHERE x.id = ?',
 };
 export const ADMIN = 'Só quem administra a banda pode fazer isso.';
 

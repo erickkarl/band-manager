@@ -2,7 +2,7 @@
 import { h, api, clock, toast, plain, busyKey, INST, viewing } from './ui.js';
 import { PLAYS_CHORDS } from './repertorio.js';
 import { sheetRows, tone } from './folha.js';
-import { isChord, chart } from './cifra.js';
+import { isChord, chart, hasWords } from './cifra.js';
 
 const LRC = /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/;
 export async function play(main, id, query, me) {
@@ -92,7 +92,10 @@ export async function play(main, id, query, me) {
   const bar = h('input', { type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Posição', oninput: () => seek(bar.value / 1000 * end()) });
   const speed = h('select', { class: 'mini', 'aria-label': 'Velocidade', onchange: () => { base = now(); since = performance.now(); rate = Number(speed.value); each((p) => { p.playbackRate = rate; }); } }, [0.5, 0.65, 0.75, 0.85, 1, 1.1].map((v) => h('option', { value: v, selected: v === 1 }, `${String(v).replace('.', ',')}x`)));
   /* letra ou cifra; na cifra, cada linha cantada herda o tempo da mesma linha na letra */
-  let timed = [], sheet = Boolean(s.chords) && (query.has('cifra') || (!query.has('letra') && (localStorage.getItem('bm-aba-letra') || (view.some((v) => PLAYS_CHORDS.includes(v)) && !view.includes('voz') ? 'cifra' : 'letra')) === 'cifra'));
+  const prog = chords.length || (view.length && !view.some((v) => PLAYS_CHORDS.includes(v))) ? [] : parts.filter((x) => x.acordes);
+  const mapped = !s.lyrics && prog.length > 0 && (!s.chords || (s.chords_take && !query.has('cifra'))); // sem letra e sem cifra escrita: o mapa de acordes, que anda com a música, ocupa a tela
+  const worded = s.chords && (hasWords(s.chords) || !s.lyrics); // cifra sem letra não esconde a letra de quem toca
+  let timed = [], sheet = Boolean(s.chords) && !mapped && (query.has('cifra') || !s.lyrics || (!query.has('letra') && worded && (localStorage.getItem('bm-aba-letra') || (view.some((v) => PLAYS_CHORDS.includes(v)) && !view.includes('voz') ? 'cifra' : 'letra')) === 'cifra'));
   const key = tone(s), text = h('div', { class: 'prompter', tabIndex: 0, style: { fontSize: `${size}rem` }, onwheel: hold, ontouchmove: hold });
   const same = (v) => plain(v).replace(/[^\p{L}\p{N}]+/gu, '');
   function fillText() {
@@ -114,13 +117,12 @@ export async function play(main, id, query, me) {
     keybar.hidden = !sheet && (chords.length || !prog.length); lane.hidden = sheet || mapped || !(chords.length || prog.length); // na cifra os acordes já estão na letra
   }
   const which = s.chords && s.lyrics && h('div', { class: 'tabs' }, [[false, 'Letra'], [true, 'Cifra']].map(([v, t]) => h('button', { type: 'button', class: 'sm', 'aria-pressed': String(v === sheet), onclick: (e) => { sheet = v; [...e.currentTarget.parentNode.children].forEach((b, i) => b.setAttribute('aria-pressed', String(Boolean(i) === v))); fillText(); tick(); } }, t)));
-  const keybar = h('div', { class: 'keybar' }, key.bar, s.chords_draft && h('span', { class: 'small dim' }, 'rascunho pelo áudio, falta conferir'));
+  const keybar = h('div', { class: 'keybar' }, key.bar, s.chords_draft && !mapped && h('span', { class: 'small dim' }, 'rascunho pelo áudio, falta conferir'));
   key.change(() => { fillText(); tick(); });
   function hold() { manual = Date.now() + 4000; } // a pessoa rolou: espera um pouco antes de voltar a andar
   const font = (d) => h('button', { type: 'button', class: 'sm', 'aria-label': d > 0 ? 'Letra maior' : 'Letra menor', onclick: () => { size = Math.min(4, Math.max(0.9, size * (d > 0 ? 1.15 : 1 / 1.15))); localStorage.setItem('bm-letra', size); text.style.fontSize = `${size}rem`; } }, d > 0 ? 'A+' : 'A−');
   const stems = Object.keys(players).length > 1 && h('div', { class: 'row' }, h('span', { class: 'small dim' }, 'Ouvir:'), Object.entries(players).map(([k, p]) => h('button', { type: 'button', class: 'sm', 'aria-pressed': 'true', onclick: (e) => { p.muted = !p.muted; e.currentTarget.setAttribute('aria-pressed', String(!p.muted)); } }, INST[k] || k[0].toUpperCase() + k.slice(1))));
-  const prog = chords.length || (view.length && !view.some((v) => PLAYS_CHORDS.includes(v))) ? [] : parts.filter((x) => x.acordes), sayAll = (x) => (x ? x.acordes.split(' ').map((w) => (isChord(w) ? key.chord(w) : w)).join('  ') : '');
-  const mapped = !s.chords && !s.lyrics && prog.length > 0; // sem letra e sem cifra: o mapa de acordes ocupa a tela
+  const sayAll = (x) => (x ? x.acordes.split(' ').map((w) => (isChord(w) ? key.chord(w) : w)).join('  ') : '');
   const say = (c) => (c ? (sheet ? key.chord(c.chord) : c.chord) : '–');
   const chordNow = h('b', {}), chordNext = h('span', {});
   const lane = h('div', { class: `chordlane${chords.length ? '' : ' by'}` }, chordNow, chordNext, h('span', { class: 'small dim' }, chords.length ? 'acordes estimados pelo áudio' : 'acordes desta parte'));

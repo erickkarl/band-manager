@@ -74,7 +74,7 @@ export function serve({ port, host, dir, mounts = {}, authorize, ready }) {
       res.setHeader('x-content-type-options', 'nosniff');
       res.setHeader('referrer-policy', 'strict-origin-when-cross-origin'); // o player do YouTube exige a origem
       res.setHeader('x-frame-options', 'SAMEORIGIN');
-      res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'" + (url.pathname === '/partitura.html' ? "; style-src 'self' 'unsafe-inline'" : '')); // só o desenho da partitura cria estilos na hora
+      res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'" + (['/partitura.html', '/editor.html'].includes(url.pathname) ? "; style-src 'self' 'unsafe-inline'" : '')); // só o desenho da partitura cria estilos na hora
       if (!url.pathname.startsWith('/api/')) {
         need(['GET', 'HEAD'].includes(req.method), 'Método inválido.', 405);
         let p; try { p = decodeURIComponent(url.pathname); } catch { throw new Fail(400, 'Endereço inválido.'); }

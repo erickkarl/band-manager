@@ -10,11 +10,12 @@ import { songFolder, rehearsalFolder, keepFolder, fullName, syncSong } from './p
 import * as pesquisa from './pesquisa.js';
 import { toGp } from './tablatura.js';
 import { fits } from './espaco.js';
-import { KINDS, INSTRUMENTS, brDate, clock, cleanName, localDay, readFileName } from './nomes.js';
+import * as acordes from './acordes.js';
+import { KINDS, INSTRUMENTS, brDate, clock, cleanName, localDay, localHour, readFileName } from './nomes.js';
 
 const DRAFT = 'Rascunho automático';
 
-const LANES = { video: ['preparar', 'cortar'], escuta: ['escutar', 'analisar', 'escrever'], rede: ['original', 'material', 'descrever', 'textos', 'pesquisar'] };
+const LANES = { video: ['preparar', 'cortar'], escuta: ['escutar', 'analisar', 'escrever', 'acordes'], rede: ['original', 'material', 'descrever', 'textos', 'pesquisar'] };
 let open = false;
 /** Retoma o que estava no meio quando o servidor fechou. */
 export function resume() {
@@ -44,16 +45,19 @@ async function go(lane) {
       const progress = (p) => { if (Date.now() - last > 400) { last = Date.now(); run('UPDATE jobs SET progress = ? WHERE id = ?', p, job.id); } };
       try {
         await handlers[job.type](job.ref, step, progress);
-        run('DELETE FROM jobs WHERE id = ?', job.id);
+        run("DELETE FROM jobs WHERE id = ? OR (type = ? AND ref = ? AND status = 'erro')", job.id, job.type, job.ref);
       } catch (e) {
+        // O arquivo mudou no meio do envio e já há outro pedido igual esperando: ele resolve, este não é defeito.
+        if (get("SELECT 1 FROM jobs WHERE type = ? AND ref = ? AND status = 'fila'", job.type, job.ref)) { run('DELETE FROM jobs WHERE id = ?', job.id); continue; }
         console.error(`[${job.type} ${job.ref}]`, e.message);
-        if (e.offline && ['preparar', 'escutar', 'cortar'].includes(job.type)) { // sem internet não é defeito do vídeo: tenta de novo mais tarde
+        if (e.offline && ['preparar', 'escutar', 'cortar', 'acordes'].includes(job.type)) { // sem internet não é defeito do vídeo: tenta de novo mais tarde
           run("UPDATE jobs SET status = 'fila', step = 'Sem conexão com o Drive. Tenta de novo em alguns minutos', progress = 0, after = ? WHERE id = ?", Date.now() + 5 * 60_000, job.id);
           if (job.type === 'preparar') run("UPDATE rehearsals SET status = 'fila' WHERE id = ?", job.ref);
           if (job.type === 'cortar') run("UPDATE segments SET status = 'na fila' WHERE id = ? AND status = 'cortando'", job.ref);
           continue;
         }
         run("UPDATE jobs SET status = 'erro', error = ? WHERE id = ?", e.message, job.id);
+        if (job.type === 'acordes') hearFailed(job.ref);
         const table = { preparar: 'rehearsals', cortar: 'segments' }[job.type];
         if (table) run(`UPDATE ${table} SET status = 'erro', error = ? WHERE id = ?`, e.message, job.ref);
         if (job.type === 'pesquisar') run("UPDATE songs SET research = 'erro', research_error = ? WHERE id = ? AND research = 'buscando'", e.message, job.ref);
@@ -107,9 +111,9 @@ export const envelopeFile = (id) => path.join(rehearsalDir(id), 'volume.json');
 export function suggest(id) {
   const band = get('SELECT b.* FROM bands b JOIN rehearsals r ON r.band_id = b.id WHERE r.id = ?', id);
   const found = findSongs(id, band);
-  // Mantém o que alguém já editou ou cortou; só troca as sugestões intocadas que mudaram de lugar.
-  for (const s of all("SELECT * FROM segments WHERE rehearsal_id = ? AND status = 'sugerido'", id)) {
-    if (!found.some((f) => Math.abs(f.start - s.start) < 0.5 && Math.abs(f.end - s.end) < 0.5)) run('DELETE FROM segments WHERE id = ?', s.id);
+  // Mantém o que alguém já editou, cortou ou deu nota; só troca as sugestões intocadas que mudaram de lugar.
+  for (const s of all("SELECT * FROM segments s WHERE rehearsal_id = ? AND status = 'sugerido' AND NOT EXISTS (SELECT 1 FROM ratings t WHERE t.segment_id = s.id)", id)) {
+    if (!found.some((f) => Math.abs(f.start - s.start) < 0.5 && Math.abs(f.end - s.end) < 0.5)) { run('DELETE FROM segments WHERE id = ?', s.id); takeLeft(s.id, { gone: true }); }
   }
   const kept = all('SELECT start, end FROM segments WHERE rehearsal_id = ?', id);
   for (const s of found) {
@@ -123,6 +127,47 @@ export function listen(id) {
   return true;
 }
 
+/** Monta a base com o que já se ouviu do take. `first`: só se a música ainda não tem uma (nem apagou a que tinha). */
+export function baseFrom(id, first) {
+  const s = get('SELECT song_id FROM segments WHERE id = ?', id);
+  const own = s?.song_id && acordes.ours(id);
+  if (!s?.song_id || (first && !own && get('SELECT 1 FROM materials WHERE song_id = ? AND source = ?', s.song_id, acordes.TAKE))) return null;
+  const m = acordes.makeBase(id);
+  if (!m) { acordes.useless(id); if (own) takeLeft(id); return null; } // a que havia já não corresponde ao take
+  enqueue('material', m); enqueue('textos', s.song_id, 5000);
+  return m;
+}
+/** O take saiu da música (ou do app): leva junto o que foi tirado dele e atualiza as pastas do Drive. */
+export function takeLeft(id, o = {}) {
+  const { songs, moved } = acordes.leave(id, o);
+  if (o.to && get("SELECT 1 FROM segments WHERE id = ? AND analysis != ''", id)) baseFrom(id, true); // com o nome da música certa
+  for (const s of o.to ? [...songs, o.to] : songs) if (acordes.redraft(s)) songs.push(s);
+  for (const m of moved) enqueue('material', m);
+  for (const s of songs) enqueue('textos', s, 5000);
+}
+const HEAR = Number(process.env.BM_ACORDES ?? 20_000); // 0 desliga
+/** Uma falha não condena o take, e várias seguidas são problema do servidor: espera cada vez mais antes de tentar outro. */
+const fails = new Map(); let streak = 0, rest = 0, heardAt = 0;
+function hearFailed(id) {
+  const n = (fails.get(id)?.n || 0) + 1;
+  fails.set(id, { n, after: n < 3 ? Date.now() + HEAR * 90 * n : Infinity }); rest = Date.now() + Math.min(3_600_000, HEAR * 3 * 2 ** streak++);
+}
+/** O app vai tirando os acordes sozinho, um take de cada vez; com vídeos na fila, só as músicas sem base, e espaçadas. */
+function hearNext() {
+  for (const t of acordes.named()) takeLeft(t.id, { to: t.song_id });
+  const active = (types) => Boolean(get(`SELECT 1 FROM jobs WHERE type IN (${types.map((t) => `'${t}'`).join()}) AND (status = 'rodando' OR (status = 'fila' AND after <= ?))`, Date.now())); // quem espera o Drive voltar não segura os outros
+  if (!open || Date.now() < rest || !pesquisa.canHear() || active(['acordes'])) return;
+  const crowded = active(['escutar', 'analisar', 'escrever']); if (crowded && Date.now() - heardAt < HEAR * 15) return; // com vídeos na fila, uma música sem base de vez em quando
+  const skip = [...fails].filter(([, f]) => f.after > Date.now()).map(([id]) => id);
+  for (let n = 0; n < 50; n++) {
+    const t = acordes.nextToHear(!crowded && !active(['preparar', 'cortar']), skip);
+    if (!t) return;
+    if (!t.known) return enqueue('acordes', t.id);
+    try { baseFrom(t.id, true); } catch (e) { console.error('[acordes]', t.id, e.message); acordes.useless(t.id); }
+  }
+}
+if (HEAR > 0) setInterval(hearNext, HEAR).unref();
+
 export function describe(seg, reh, song) {
   return [
     [seg.title || song?.title, song?.artist].filter(Boolean).join(' — '),
@@ -134,7 +179,13 @@ export function describe(seg, reh, song) {
   ].filter(Boolean).join('\n');
 }
 
-async function ensureSource(reh, step, progress) {
+/** Duas pistas podem querer o mesmo original ao mesmo tempo: a segunda espera o download da primeira. */
+const fetching = new Map();
+function ensureSource({ id }, step, progress) {
+  if (fetching.has(id)) step('Baixando do Drive'); else fetching.set(id, fetchSource(get('SELECT * FROM rehearsals WHERE id = ?', id), step, progress).finally(() => fetching.delete(id)));
+  return fetching.get(id);
+}
+async function fetchSource(reh, step, progress) {
   if (reh.source && fs.existsSync(abs(reh.source))) return abs(reh.source);
   if (!reh.drive_id) throw new Error('O vídeo original não está mais no Band Manager.');
   const ext = path.extname(reh.original_name).toLowerCase(), dest = path.join(rehearsalDir(reh.id), 'original' + (media.VIDEO_EXT.includes(ext) ? ext : '.mp4'));
@@ -158,6 +209,7 @@ const handlers = {
     const shot = localDay(p.recordedAt); // o vídeo costuma saber o dia em que foi gravado
     if (shot && shot !== reh.date && reh.auto > 1) keepFolder(reh);
     if (shot) run('UPDATE rehearsals SET date = ?, auto = CASE auto WHEN 2 THEN 1 ELSE 0 END WHERE id = ? AND auto IN (2, 3)', shot, id);
+    run('UPDATE rehearsals SET hour = ? WHERE id = ?', localHour(p.recordedAt), id);
     // Nome e lugar são opcionais: valem os do arquivo, se houver, e nunca por cima do que alguém escreveu.
     if (p.title && reh.title === 'Ensaio') keepFolder(get('SELECT * FROM rehearsals WHERE id = ?', id));
     if (p.title) run("UPDATE rehearsals SET title = ? WHERE id = ? AND title = 'Ensaio'", readFileName(p.title).title, id);
@@ -195,6 +247,25 @@ const handlers = {
       rest.push(...pesquisa.recognize(id, heard.map((h, k) => ({ ...h, id: part[k].id }))));
     }
     pesquisa.askNames(id, rest);
+  },
+
+  /** Ouve os acordes, as batidas e o andamento de um take. */
+  async acordes(id, step, progress) {
+    const seg = get('SELECT * FROM segments WHERE id = ?', id);
+    if (!seg) return;
+    const reh = get('SELECT * FROM rehearsals WHERE id = ?', seg.rehearsal_id), light = reh.proxy && fs.existsSync(abs(reh.proxy));
+    const src = light ? abs(reh.proxy) : await ensureSource(reh, step, progress), wav = path.join(rehearsalDir(reh.id), `acordes-${id}.wav`);
+    step('Ouvindo os acordes do ensaio');
+    try {
+      await media.cutAudio(src, seg.start, seg.end, wav);
+      const a = await watched((o) => pesquisa.ouvir.analisar(wav, { faixas: false, ...o }), (t, f) => progress(f));
+      const now = get('SELECT * FROM segments WHERE id = ?', id);
+      if (!now) return;
+      fails.delete(id); streak = 0;
+      if (now.start < seg.start - 2 || now.end > seg.end + 2) return void enqueue('acordes', id); // o trecho cresceu enquanto o app ouvia
+      acordes.keep(seg, a); // os tempos são os de quando o som foi cortado
+      if (now.song_id) baseFrom(id, true);
+    } finally { heardAt = Date.now(); fs.rmSync(wav, { force: true }); }
   },
 
   async cortar(id, step, progress) {

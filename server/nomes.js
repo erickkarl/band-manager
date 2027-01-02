@@ -59,3 +59,11 @@ export function readFileName(name, created) {
   const title = said.length < 3 ? 'Ensaio' : rest.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s\-–—.,()]+|[\s\-–—.,(]+$/g, '').replace(/\(\s*\)/g, '').trim();
   return { title: (title[0].toUpperCase() + title.slice(1)).slice(0, 120), date: date || day(at), sure: Boolean(date) };
 }
+const pad = (n) => String(n).padStart(2, '0');
+export const localHour = (iso) => { if (!localDay(iso)) return ''; const d = new Date(iso); return `${pad(d.getHours())}h${pad(d.getMinutes())}`; };
+/** Hora de um ensaio: a do nome do arquivo ou, sem ela, a que veio dentro do vídeo. */
+export const hourOf = (r) => fileHour(r.original_name) || r.hour || '';
+/** Ordem em que as coisas foram gravadas: dia, hora do arquivo e, na falta dela, ordem de chegada. */
+export const byWhen = (a, b) => a.date.localeCompare(b.date) || (a.hour || '').localeCompare(b.hour || '') || (a.rehearsal_id || 0) - (b.rehearsal_id || 0) || (a.start || 0) - (b.start || 0);
+/** Arquivos que o visualizador de tablatura abre tocando. */
+export const PLAYS = /\.(gp|gp[345x]|gpx|musicxml|mxl|xml|capx?|alphatex)$/i;

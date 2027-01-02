@@ -127,3 +127,8 @@ test('um arquivo por música no mesmo dia: uma pasta só, takes em sequência e 
   await until(async () => (await at(segs[1])).version === 2 && (await at(segs[1])).status === 'pronto', 'cortar de novo');
   assert.deepEqual(Object.keys(days()).filter((k) => k.startsWith('2026-12-10')).sort(), ['2026-12-10 - Ensaio', '2026-12-10 - Pré-show']);
 });
+test('pasta com mais de 200 vídeos: todos aparecem', async () => {
+  const before = (await api('GET', '/rehearsals/new?agora')).length;
+  for (let i = 0; i < 230; i++) put(`muitos${i}`, `trecho ${i}.mp4`, '2026-12-01T22:00:00Z', { videoMediaMetadata: { durationMillis: '9000' } });
+  assert.equal((await api('GET', '/rehearsals/new?agora')).length, before + 230);
+});

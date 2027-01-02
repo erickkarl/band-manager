@@ -71,7 +71,8 @@ export async function fakeGoogle(video, port = 0) {
     if (/\\|["]/.test(exact || '')) return bad(400, 'nome');
     const ref = /key='bmref' and value='([^']+)'/.exec(q)?.[1];
     if (ref) return json({ files: [...files.values()].filter((f) => !f.trashed && f.appProperties?.bmref === ref).map(view) });
-    json({ files: [...files.values()].filter((f) => !f.trashed && (f.mimeType === FOLDER || (videos && /^video/.test(f.mimeType))) && (has ? f.name.toLowerCase().includes(has.toLowerCase()) : parents.length ? parents.some((p) => f.parents?.includes(p)) : false) && (!exact || f.name === exact)).map(view) });
+    const found = [...files.values()].filter((f) => !f.trashed && (f.mimeType === FOLDER || (videos && /^video/.test(f.mimeType))) && (has ? f.name.toLowerCase().includes(has.toLowerCase()) : parents.length ? parents.some((p) => f.parents?.includes(p)) : false) && (!exact || f.name === exact)).map(view), from = Number(u.searchParams.get('pageToken') || 0), to = from + Number(u.searchParams.get('pageSize') || 100);
+    json({ files: found.slice(from, to), ...(to < found.length && { nextPageToken: String(to) }) });
   });
   await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;

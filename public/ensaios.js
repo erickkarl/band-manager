@@ -1,15 +1,16 @@
 import { h, api, act, sendFile, values, field, input, toast, dialog, confirmBox, busyKey, br, rehName, clock, parseClock, ext, empty, plain, shareText, INST } from './ui.js';
 import { driveBrowser, driveGate } from './drive.js';
 import { newVideos } from './inicio.js';
+import { folders } from './pastas.js';
 
 const STATE = { fila: 'Na fila', preparando: 'Preparando', erro: 'Erro' };
 const SEG = { sugerido: ['Sugerido', ''], editado: ['Revisado', ''], alterado: ['Mudou: corte de novo', 'warn'], 'na fila': ['Na fila', ''], cortando: ['Cortando', ''], pronto: ['Pronto', 'ok'], erro: ['Erro', 'bad'] };
 
 export async function rehearsals(main, _, __, me) {
-  let timer, alive = true, was = '';
-  const body = h('div', {}), fresh = h('div', { class: 'spaced' });
-  main.append(h('div', { class: 'head' }, h('h1', {}, 'Ensaios'), me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio')), driveGate(me) || '', fresh, body);
-  const look = () => me.band.drive.ready && api('GET', '/rehearsals/new').then((v) => { if (alive) fresh.replaceChildren(v.length ? newVideos(v, me) : ''); }).catch(() => {});
+  let timer, alive = true, was = '', shelf = null, by = localStorage.getItem('bm-ensaios-ver');
+  const body = h('div', {}), fresh = h('div', { class: 'spaced' }), tabs = h('div', { class: 'tabs spaced' });
+  main.append(h('div', { class: 'head' }, h('h1', {}, 'Ensaios'), me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio')), driveGate(me) || '', fresh, tabs, body);
+  const look = () => me.band.drive.ready && api('GET', '/rehearsals/new').then((v) => { if (!alive) return; const was = fresh.querySelector('details')?.open, box = v.length ? newVideos(v, me) : ''; if (was && box) box.open = true; fresh.replaceChildren(box); }).catch(() => {});
   const line = (r, inDay) => h('li', {}, h('a', { class: 'reh', href: `#/ensaio/${r.id}` },
     h('div', { class: 'pic' }, r.thumb_seg ? h('img', { src: `/api/segments/${r.thumb_seg}/thumb?v=${r.thumb_v}`, alt: '', loading: 'lazy' }) : inDay && r.hour ? r.hour : br(r.date).slice(0, 5)),
     h('div', { style: { minWidth: 0 } }, h('h2', {}, inDay && r.title === 'Ensaio' ? (r.hour ? `Vídeo das ${r.hour}` : 'Vídeo') : rehName(r)), h('p', { class: 'dim num' }, [!inDay && r.title !== 'Ensaio' && br(r.date), r.location, r.duration && clock(r.duration), r.comments && `${r.comments} observaç${r.comments > 1 ? 'ões' : 'ão'}`].filter(Boolean).join(' · ')),
@@ -21,12 +22,15 @@ export async function rehearsals(main, _, __, me) {
       n > 0 && me.band.drive.ready && h('button', { onclick: act(async () => { const { count } = await api('POST', '/rehearsals/cut', { date: g[0].date }); toast(`${count} na fila.${left > 0 ? ` ${left} sem nome ou já na fila ficaram de fora.` : ''}`); await draw(); }) }, n === 1 ? 'Cortar 1 música' : `Cortar as ${n} músicas do dia`)), h('ul', { class: 'list' }, g.map((r) => line(r, true))));
   };
   const draw = async () => {
-    const list = await api('GET', '/rehearsals'), now = JSON.stringify(list);
+    const [list, dirs] = await Promise.all([api('GET', '/rehearsals'), api('GET', '/folders')]), now = JSON.stringify([list, dirs, by]);
     if (!alive) return;
+    const bySong = dirs.songs.length > 0 && by !== 'dia', busy = list.filter((r) => STATE[r.status] && r.status !== 'erro').length, view = (k) => { by = k; localStorage.setItem('bm-ensaios-ver', k); shelf = null; draw().catch((e) => toast(e.message, true)); };
+    if (now !== was) tabs.replaceChildren(...(dirs.songs.length ? [h('button', { type: 'button', 'aria-pressed': String(bySong), onclick: () => view('musica') }, 'Por música'), h('button', { type: 'button', 'aria-pressed': String(!bySong), onclick: () => view('dia') }, 'Por dia'), busy > 0 && h('span', { class: 'dim small' }, `${busy} vídeo${busy > 1 ? 's' : ''} sendo preparado${busy > 1 ? 's' : ''}`)].filter(Boolean) : []));
     // Vários vídeos do mesmo dia (um arquivo por música) ficam juntos, com um corte só para todos.
     const days = []; for (const r of list) { if (days.at(-1)?.[0].date === r.date) days.at(-1).push(r); else days.push([r]); }
     const rows = days.reduce((l, d) => { if (d.length > 1) l.push(d); else if (l.at(-1)?.loose) l.at(-1).push(d[0]); else l.push(Object.assign([...d], { loose: true })); return l; }, []);
-    if (now !== was) body.replaceChildren(...(list.length ? rows.map((g) => (g.loose ? h('ul', { class: 'list spaced' }, g.map((r) => line(r))) : day(g)))
+    if (bySong) { if (!shelf) { shelf = folders(dirs); body.replaceChildren(shelf.el); } else if (now !== was) shelf.update(dirs); }
+    else if (now !== was) body.replaceChildren(...(list.length ? rows.map((g) => (g.loose ? h('ul', { class: 'list spaced' }, g.map((r) => line(r))) : day(g)))
       : [empty('Nenhum ensaio ainda', `${me.band.auto ? 'Coloque o vídeo de um ensaio na pasta da banda no Google Drive. Ele entra aqui sozinho.' : 'Adicione o vídeo de um ensaio.'} O Band Manager ouve o áudio, sugere onde cada música começa e termina e reconhece o nome dela.`, me.band.drive.ready && h('button', { class: 'primary', onclick: () => newRehearsal(me) }, 'Adicionar ensaio'))]));
     was = now;
     clearTimeout(timer);
@@ -237,7 +241,7 @@ export async function rehearsal(main, id, _, me) {
     if (loose.length) out.push('', 'Fora das músicas', ...loose.map((c) => line(c, 0)));
     shareText('Resumo do ensaio', out.join('\n'), 'As observações em aberto entram junto. Você pode mudar o texto antes de mandar.');
   }
-  const jobName = (j) => (j.type === 'cortar' ? `${name(r.segments.find((s) => s.id === j.ref) || {}) || 'Música'}: ` : '') + (j.step || { preparar: 'Preparar o vídeo', escutar: 'Reconhecer as músicas', original: 'Guardar o ensaio no Drive', cortar: 'cortar' }[j.type]);
+  const jobName = (j) => (['cortar', 'acordes'].includes(j.type) ? `${name(r.segments.find((s) => s.id === j.ref) || {}) || 'Música'}: ` : '') + (j.step || { preparar: 'Preparar o vídeo', escutar: 'Reconhecer as músicas', original: 'Guardar o ensaio no Drive', cortar: 'cortar', acordes: 'ouvir os acordes' }[j.type]);
   function drawStatus() {
     const run = r.jobs.filter((x) => x.status === 'rodando'), wait = r.jobs.length - run.length, retry = act(async () => { await api('POST', `/rehearsals/${id}/retry`); await refresh(); });
     const out = [];
